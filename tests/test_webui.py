@@ -1,6 +1,7 @@
 """The local server, end to end, with a made-up route and no network."""
 import http.client
 import json
+import re
 import threading
 import time
 
@@ -67,11 +68,21 @@ def test_upload_estimate_render_download(client):
     assert client("POST", "/api/render", OPTIONS)[0] == 400  # one at a time
     job = finish(client)
     assert job["stage"] == "done", job
+    assert job["options"] | OPTIONS == job["options"]  # a reloaded page can show them again
     code, video, headers = client("GET", f"/video/{job['id']}?download")
     assert code == 200 and video[4:8] == b"ftyp" and "attachment" in headers["Content-Disposition"]
     code, part, headers = client("GET", f"/video/{job['id']}", Range="bytes=4-7")
     assert code == 206 and part == b"ftyp"
     assert [f.name for f in client.out.iterdir()] == [job["file"]]  # no leftovers
+
+
+def test_page_loads_only_its_own_files(client):
+    page = client("GET", "/")[1].decode()
+    style = client("GET", "/app.css")[1].decode()
+    assert "http" not in page and "style=" not in page  # nothing external, nothing the policy blocks
+    for name in re.findall(r"url\((fonts/[^)]+)\)", style):
+        code, font, _ = client("GET", "/" + name)
+        assert code == 200 and font[:4] == b"wOF2"
 
 
 def test_cancel_leaves_nothing_behind(client):

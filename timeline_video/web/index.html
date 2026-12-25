@@ -1,142 +1,212 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Timeline video</title>
+<title>Timeline Video</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 <header>
-  <h1>Timeline video</h1>
-  <p id="file-line" hidden><span id="file-name"></span> <button type="button" class="link" id="change-file">Use another file</button></p>
+  <div class="wide">
+    <h1><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17c4-8 7-3 10-9 1.5-3 4-3 6-2"/><circle cx="20" cy="6" r="2.5" fill="currentColor"/></svg></span>Timeline Video</h1>
+    <div id="file-line" hidden><span id="file-name" class="mono"></span> <button type="button" id="change-file">Use another file</button></div>
+    <button type="button" id="theme" class="square" aria-label="Use light theme">
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
 </header>
 
 <input type="file" id="file" accept=".json,application/json" hidden>
 
 <main id="start" hidden>
   <section id="drop">
+    <span class="tile" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 18v-6M9 15l3-3 3 3"/></svg></span>
     <h2>Turn your Google Maps history into a video</h2>
-    <p>Drop your Timeline JSON file here. It stays on this computer.</p>
+    <p id="drop-note" role="status">Drop your Timeline JSON file here. It stays on this computer.</p>
     <button type="button" class="primary" id="choose">Choose file</button>
-    <p id="upload-note" role="status"></p>
+    <p id="upload-error" class="alert" role="alert"></p>
   </section>
-  <details>
-    <summary>How to get the file from your phone</summary>
-    <p><strong>Android:</strong> open the phone's Settings, then Location, Location services, Timeline, and tap Export Timeline data.</p>
-    <p><strong>iPhone:</strong> open Google Maps, tap your picture, then Settings, Personal content, and tap Export Timeline data.</p>
-    <p>Copy the saved file to this computer.</p>
+  <details class="card">
+    <summary>How to get the file from your phone <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div id="help">
+      <div><h3>Android</h3><ol>
+        <li>Open Settings on your phone.</li>
+        <li>Tap Location, then Location services.</li>
+        <li>Tap Timeline, then Export Timeline data.</li>
+        <li>Copy the saved file to this computer.</li></ol></div>
+      <div><h3>iPhone</h3><ol>
+        <li>Open Google Maps and tap your profile picture.</li>
+        <li>Tap Settings, then Personal content.</li>
+        <li>Tap Export Timeline data.</li>
+        <li>Copy the saved file to this computer.</li></ol></div>
+    </div>
   </details>
 </main>
 
 <main id="studio" hidden>
+<form id="options" data-mode="edit" data-tab="days">
   <div id="left">
     <section id="stage" aria-label="Preview">
       <div id="frame">
         <img id="preview" alt="Preview of the video with your current options">
-        <video id="video" controls hidden></video>
+        <video id="video" playsinline hidden></video>
         <p id="preview-note" role="status">Drawing a preview</p>
       </div>
-      <div id="progress" hidden>
-        <div class="row"><strong id="stage-text"></strong><span id="time-left"></span></div>
-        <progress id="bar" max="100"></progress>
-        <div class="row"><span id="stage-note"></span><button type="button" id="cancel">Cancel</button></div>
-      </div>
-      <div id="result" hidden>
-        <p><strong id="result-title"></strong> <span id="result-note"></span></p>
-        <div class="actions"><a class="primary" id="download">Download video</a>
-        <button type="button" id="again">Make another</button></div>
+      <div id="player" hidden>
+        <button type="button" id="play" class="square" aria-label="Play">
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z" fill="currentColor"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg>
+        </button>
+        <span id="clock" class="mono">00:00 / 00:00</span>
+        <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Position in the video">
+        <button type="button" id="full" class="square" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
       </div>
     </section>
 
-    <section id="days">
+    <div id="tabs" role="group" aria-label="Show options for">
+      <button type="button" data-tab="days" aria-pressed="true">Days</button>
+      <button type="button" data-tab="view" aria-pressed="false">View</button>
+      <button type="button" data-tab="look" aria-pressed="false">Look</button>
+      <button type="button" data-tab="quality" aria-pressed="false">Quality</button>
+    </div>
+
+    <section id="progress" class="card" aria-label="Render progress" hidden>
       <div class="row">
-        <h2><span id="day-count"></span></h2>
-        <p id="day-range"></p>
+        <div>
+          <h2 id="stage-text"></h2>
+          <p id="steps"><span id="step-plan">Preparing the route</span><span id="step-map">Downloading the map</span></p>
+        </div>
+        <button type="button" id="cancel">Cancel</button>
       </div>
-      <div id="chart">
-        <canvas id="bars" role="img" aria-label="Distance travelled on each day"></canvas>
-        <p id="hover" aria-hidden="true"></p>
+      <progress id="bar" max="100" aria-label="Video render progress"></progress>
+      <div class="row mono"><span id="time-left"></span><span id="stage-note"></span></div>
+    </section>
+
+    <section id="result" class="card" aria-label="Finished video" hidden>
+      <h2 id="result-title" tabindex="-1">Your video is ready.</h2>
+      <p id="result-note" class="mono"></p>
+      <div class="actions">
+        <button type="button" id="again">Make another</button>
+        <a class="primary" id="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Download video</a>
       </div>
-      <p class="hint">Each bar is one day's distance. Drag across the bars to choose days.</p>
-      <div id="dates">
-        <label>First day <input type="date" id="start-date"></label>
-        <label>Last day <input type="date" id="end-date"></label>
-        <label>Number of days <input type="number" id="count" min="1" step="1"></label>
+    </section>
+
+    <div id="lower">
+      <section id="days" class="card" aria-label="Days of data">
+        <div>
+          <h2 id="day-count"></h2>
+          <p id="day-range" class="hint"></p>
+        </div>
+        <div id="chart">
+          <canvas id="bars" role="img" aria-label="Distance travelled on each day. Use the date fields below to choose days with the keyboard."></canvas>
+          <p id="hover" class="mono" aria-hidden="true"></p>
+        </div>
+        <div id="dates">
+          <label>First day <input type="date" id="start-date"></label>
+          <label>Last day <input type="date" id="end-date"></label>
+          <label>Number of days <input type="number" id="count" min="1" step="1"></label>
+        </div>
         <div class="quick" role="group" aria-label="Quick choices">
           <button type="button" data-quick="all">All</button>
           <button type="button" data-quick="30">Last 30 days</button>
           <button type="button" data-quick="7">Last 7 days</button>
           <button type="button" data-quick="longest">Longest day</button>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section id="look" class="card">
+        <fieldset>
+          <legend>Look</legend>
+          <div class="two">
+            <label class="choice"><input type="radio" name="theme" value="dark" checked><span><b>Dark</b></span></label>
+            <label class="choice"><input type="radio" name="theme" value="light"><span><b>Light</b></span></label>
+          </div>
+          <label class="line">Trail colour <span><input type="color" name="color" value="#ff232d"><output id="color-text" class="mono"></output></span></label>
+          <label class="slide"><span>Trail fades after <output id="trail-text" class="mono"></output></span>
+            <input type="range" name="trail" min="0.5" max="15" step="0.5" value="3"></label>
+          <div>
+            <label class="tick"><input type="checkbox" name="names" checked> Place names</label>
+            <label class="tick"><input type="checkbox" name="clock" checked> Date in the corner</label>
+            <label class="tick"><input type="checkbox" name="credit"> Map credit on the video</label>
+          </div>
+        </fieldset>
+      </section>
+    </div>
   </div>
 
-  <form id="options">
-    <fieldset>
-      <legend>View</legend>
-      <div class="choices two" id="view">
-        <label><input type="radio" name="view" value="street"><span>Streets<small>Close-up, follows you</small></span></label>
-        <label><input type="radio" name="view" value="town"><span>Towns<small>Main roads, follows you</small></span></label>
-        <label><input type="radio" name="view" value="region" checked><span>Region<small>Cities, follows you</small></span></label>
-        <label><input type="radio" name="view" value="overview"><span>Whole route<small>Map stays still</small></span></label>
-      </div>
-      <label class="switch"><input type="checkbox" name="repeats" checked> Include repeated journeys</label>
-    </fieldset>
+  <aside id="side" aria-label="Video options">
+    <div id="fields">
+      <section data-panel="view">
+        <fieldset>
+          <legend>View</legend>
+          <div class="two">
+            <label class="choice view"><input type="radio" name="view" value="street"><span>
+              <svg class="thumb" viewBox="0 0 120 44" aria-hidden="true"><path class="road" d="M10 11H110M10 30H110M35 4V40M82 4V40"/><path d="M35 30H82V11"/><circle cx="82" cy="11" r="3.5"/></svg>
+              <b>Streets</b><small>Close-up, follows you</small></span></label>
+            <label class="choice view"><input type="radio" name="view" value="town"><span>
+              <svg class="thumb" viewBox="0 0 120 44" aria-hidden="true"><path class="road" d="M0 34 52 19 120 14M42 0 68 44"/><path d="M24 31C45 27 55 19 78 17"/><circle cx="78" cy="17" r="3.5"/></svg>
+              <b>Towns</b><small>Main roads, follows you</small></span></label>
+            <label class="choice view"><input type="radio" name="view" value="region" checked><span>
+              <svg class="thumb" viewBox="0 0 120 44" aria-hidden="true"><path class="sea" d="M76 0h44v44H84C78 28 86 14 76 0z"/><path d="M20 33C44 30 66 22 84 14"/><circle cx="84" cy="14" r="3"/></svg>
+              <b>Region</b><small>Cities, follows you</small></span></label>
+            <label class="choice view"><input type="radio" name="view" value="overview"><span>
+              <svg class="thumb" viewBox="0 0 120 44" aria-hidden="true"><path d="M18 11 44 21 68 14 98 31"/><circle cx="98" cy="31" r="3"/></svg>
+              <b>Whole route</b><small>Map stays still</small></span></label>
+          </div>
+          <label class="tick"><input type="checkbox" name="repeats" checked> Include repeated journeys</label>
+        </fieldset>
+      </section>
 
-    <fieldset>
-      <legend>Video length</legend>
-      <div class="choices two">
-        <label><input type="radio" name="length-mode" value="auto"><span>Comfortable<small id="auto-length">Easy to follow</small></span></label>
-        <label><input type="radio" name="length-mode" value="set" checked><span>Set length<small>You decide</small></span></label>
-      </div>
-      <div id="length-row">
-        <label>Minutes <input type="number" id="minutes" min="0" max="120" step="1" value="5"></label>
-        <label>Seconds <input type="number" id="seconds" min="0" max="59" step="1" value="0"></label>
-      </div>
-      <p id="speed-note" class="hint"></p>
-    </fieldset>
+      <section data-panel="view">
+        <fieldset>
+          <legend>Video length</legend>
+          <div class="two edit-only">
+            <label class="choice"><input type="radio" name="length-mode" value="auto"><span><b>Comfortable</b></span></label>
+            <label class="choice"><input type="radio" name="length-mode" value="set" checked><span><b>Set length</b></span></label>
+          </div>
+          <div id="length-row" class="two edit-only">
+            <label>Minutes <input type="number" id="minutes" min="0" max="120" step="1" value="5"></label>
+            <label>Seconds <input type="number" id="seconds" min="0" max="59" step="1" value="0"></label>
+          </div>
+          <p id="auto-length" class="mono edit-only"></p>
+          <p id="length-sum" class="mono sum"></p>
+          <p id="speed-note" class="hint" role="status"></p>
+        </fieldset>
+      </section>
 
-    <fieldset>
-      <legend>Look</legend>
-      <div class="choices two">
-        <label><input type="radio" name="theme" value="dark" checked><span class="swatch dark">Dark</span></label>
-        <label><input type="radio" name="theme" value="light"><span class="swatch light">Light</span></label>
-      </div>
-      <div class="pair">
-        <label>Trail colour <input type="color" name="color" value="#ff232d"></label>
-        <label>Trail fades after <span class="unit"><input type="number" name="trail" min="0.5" max="15" step="0.5" value="3"> sec</span></label>
-      </div>
-      <label class="switch"><input type="checkbox" name="names" checked> Place names</label>
-      <label class="switch"><input type="checkbox" name="clock" checked> Date in the corner</label>
-      <label class="switch"><input type="checkbox" name="credit"> Map credit on the video</label>
-    </fieldset>
+      <section class="sum"><h2 class="title">Look</h2><p id="look-sum" class="hint"></p></section>
 
-    <fieldset>
-      <legend>Quality</legend>
-      <div class="pair">
-        <label>Resolution <select name="quality"><option>720p</option><option selected>1080p</option><option>1440p</option><option value="4k">4K</option></select></label>
-        <label>Shape <select name="shape"><option value="wide">Wide 16:9</option><option value="tall">Tall 9:16</option><option value="square">Square</option></select></label>
-        <label>Smoothness <select name="fps"><option value="60">60 fps</option><option value="30">30 fps</option></select></label>
-        <label>File size <select name="detail"><option value="high">Best picture</option><option value="standard">Smaller file</option></select></label>
-      </div>
-    </fieldset>
+      <section data-panel="quality">
+        <fieldset>
+          <legend>Quality</legend>
+          <div class="two edit-only">
+            <label>Resolution <select name="quality"><option>720p</option><option selected>1080p</option><option>1440p</option><option value="4k">4K</option></select></label>
+            <label>Shape <select name="shape"><option value="wide">Wide 16:9</option><option value="tall">Tall 9:16</option><option value="square">Square</option></select></label>
+            <label>Smoothness <select name="fps"><option value="60">60 fps</option><option value="30">30 fps</option></select></label>
+            <label>File size <select name="detail"><option value="high">Best picture</option><option value="standard">Smaller file</option></select></label>
+          </div>
+          <p id="quality-sum" class="hint sum"></p>
+        </fieldset>
+      </section>
+    </div>
 
     <div id="finish">
       <dl aria-live="polite">
-        <div><dt>Time to render</dt><dd id="e-time">Working it out</dd></div>
-        <div><dt>Video</dt><dd id="e-video"></dd></div>
-        <div><dt>Days shown</dt><dd id="e-days"></dd></div>
+        <div id="time-row"><dt>Time to render:</dt> <dd id="e-time">Working it out</dd></div>
+        <div><dt>Video:</dt> <dd id="e-video"></dd></div>
+        <div><dt>Days shown:</dt> <dd id="e-days"></dd></div>
       </dl>
-      <p id="power" class="hint" hidden>Your laptop is on battery. Plug it in to render faster.</p>
-      <p id="error" role="alert"></p>
-      <button type="submit" class="primary" id="render" disabled>Render my video</button>
+      <p id="power" hidden>Your laptop is on battery. Plug it in to render faster.</p>
+      <p id="error" class="alert" role="alert"></p>
+      <button type="button" class="primary" id="render" disabled>Render my video</button>
     </div>
-  </form>
+  </aside>
+</form>
 </main>
-<footer>Map data: OpenFreeMap © OpenMapTiles Data from OpenStreetMap. Map images are downloaded from OpenFreeMap, which can see which areas you view. Your file and route are not sent.</footer>
+<footer><p class="wide">Map data: OpenFreeMap © OpenMapTiles Data from OpenStreetMap. Map images are downloaded from OpenFreeMap, which can see which areas you view. Your file and route are not sent.</p></footer>
 </body>
 </html>

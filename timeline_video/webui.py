@@ -26,8 +26,11 @@ from .parse import TimelineError, read
 from .route import clean
 
 WEB = Path(__file__).parent / "web"
-PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-         "/app.css": ("app.css", "text/css")}
+PAGES = {"/": ("index.html", "text/html; charset=utf-8"),
+         "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+         "/app.css": ("app.css", "text/css; charset=utf-8"),
+         "/fonts/instrument-sans.woff2": ("fonts/instrument-sans.woff2", "font/woff2"),
+         "/fonts/spline-sans-mono.woff2": ("fonts/spline-sans-mono.woff2", "font/woff2")}
 MAX_UPLOAD = 600 * 1024 * 1024
 
 
@@ -133,7 +136,8 @@ class App:
                 raise TimelineError("A video is already being made.")
             job = self.job = {"id": secrets.token_urlsafe(16), "stage": "plan", "done": 0, "total": 0,
                               "note": "Starting", "started": time.time(), "render_started": None,
-                              "estimate": facts["work_seconds"] if facts else None, "process": None}
+                              "estimate": facts["work_seconds"] if facts else None, "process": None,
+                              "options": asdict(o), "facts": facts}  # for a reloaded page
         model = facts["work_model"] if facts else 0
         threading.Thread(target=self._run, args=(job, points, o, model), daemon=True).start()
         return self.status()
@@ -287,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path in PAGES:
             name, kind = PAGES[path]
-            return self._send(200, (WEB / name).read_bytes(), kind + "; charset=utf-8")
+            return self._send(200, (WEB / name).read_bytes(), kind)
         if path == "/api/state":
             return self._send(200, {"file": self.app.info, "job": self.app.status()})
         if path == "/api/status":

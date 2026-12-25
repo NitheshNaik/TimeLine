@@ -2,9 +2,11 @@
 const $ = (id) => document.getElementById(id);
 const form = $("options");
 const DAY = 86400000;
+const DROP = $("drop-note").textContent;
 let file = null;          // summary of the uploaded export
 let days = [];            // [{date, km}] for every calendar day in it
 let facts = null;         // latest estimate
+let mode = "edit";        // edit, rendering or ready
 let busy = false;         // a render is running
 let timer = null, estimateTurn = 0, previewTurn = 0, shownPreview = "", previewUrl = "";
 
@@ -52,13 +54,14 @@ async function upload(chosen) {
   if (!chosen) return;
   show("start");
   $("choose").disabled = true;
-  $("upload-note").textContent = `Reading ${chosen.name}`;
+  $("upload-error").textContent = "";
+  $("drop-note").textContent = `Reading ${chosen.name}`;
   try {
     open(await ask("/api/upload", chosen, { "X-Name": encodeURIComponent(chosen.name) }));
-    $("upload-note").textContent = "";
   } catch (e) {
-    $("upload-note").textContent = e.message;
+    $("upload-error").textContent = e.message;
   }
+  $("drop-note").textContent = DROP;
   $("choose").disabled = false;
   $("file").value = "";
 }
@@ -70,6 +73,8 @@ function show(which) {
 }
 
 function open(summary) {
+  setMode("edit");
+  shownPreview = "";
   file = summary;
   days = [];
   for (let t = toTime(file.first); t <= toTime(file.last); t += DAY) {
@@ -111,27 +116,33 @@ function draw() {
   g.scale(ratio, ratio);
   const from = $("start-date").value, to = $("end-date").value;
   const step = box.width / days.length, top = Math.max(1, ...days.map((d) => d.km || 0));
-  const base = box.height - 20, tall = base - 26;
+  const base = box.height - 24, tall = base - 12;
+  const css = getComputedStyle(document.documentElement), tone = (name) => css.getPropertyValue(name).trim();
+  const accent = tone("--accent"), other = tone("--bar"), marked = tone("--control");
+  g.fillStyle = tone("--well");
+  g.fillRect(0, 0, box.width, base);
   days.forEach((d, i) => {
     const inside = d.date >= from && d.date <= to;
     if (inside) {
-      g.fillStyle = "#1b2a3d";
+      g.fillStyle = marked;
       g.fillRect(i * step, 0, step + 0.5, base);
     }
     if (d.km === undefined) return;
     // Square root, so ordinary days stay visible beside long trips.
     const h = Math.max(1.5, Math.sqrt(d.km / top) * tall);
-    g.fillStyle = inside ? "#ff4a50" : "#5b636d";
+    g.fillStyle = inside ? accent : other;
     g.fillRect(i * step, base - h, Math.max(step - (step > 4 ? 1 : 0), 0.8), h);
   });
-  g.fillStyle = "#a9b0b8";
-  g.font = "12px 'Segoe UI', sans-serif";
+  g.strokeStyle = tone("--line");
+  g.strokeRect(0.5, 0.5, box.width - 1, base - 1);
+  g.fillStyle = tone("--quiet");
+  g.font = "500 12px 'Spline Sans Mono', Consolas, monospace";
   let free = 0;
   days.forEach((d, i) => {
     if (!d.date.endsWith("-01") && i) return;
     const x = i * step + 2;
     const text = new Date(toTime(d.date)).toLocaleDateString("en-GB",
-      days.length > 60 ? { month: "short", timeZone: "UTC" } : { day: "numeric", month: "short", timeZone: "UTC" });
+      days.length > 60 ? { month: "short", timeZone: "UTC" } : { day: "numeric", month: "short", timeZone: "UTC" }).replace("Sept", "Sep");
     const wide = g.measureText(text).width;
     if (x < free || x + wide > box.width) return;
     g.fillText(text, x, box.height - 5);
@@ -183,10 +194,12 @@ document.querySelector(".quick").addEventListener("click", (e) => {
 
 /* ---- options, estimate and preview ---- */
 
+let chosen = null;
 function options() {
+  if (busy) return chosen;  // locked fields are missing from the form data
   const data = new FormData(form);
   const own = data.get("length-mode") === "set";
-  return {
+  return chosen = {
     start: $("start-date").value, end: $("end-date").value,
     view: data.get("view"), repeats: data.has("repeats"),
     length: own ? (Number($("minutes").value) || 0) * 60 + (Number($("seconds").value) || 0) : null,
@@ -197,10 +210,37 @@ function options() {
   };
 }
 
+function describe() {
+  const o = options(), picked = (name) => form.elements[name].selectedOptions[0].text;
+  $("color-text").textContent = o.color.toUpperCase();
+  $("trail-text").textContent = `${o.trail.toFixed(1)} sec`;
+  $("length-row").hidden = o.length === null;
+  const long = facts ? duration(facts.video_seconds) : "";
+  $("length-sum").textContent = o.length === null ? `Comfortable${long && ` (${long})`}` : duration(o.length);
+  $("look-sum").textContent = `${o.theme === "dark" ? "Dark" : "Light"} map · Trail ${o.color.toUpperCase()} · ${o.trail.toFixed(1)} sec fade`;
+  $("quality-sum").textContent = ["quality", "shape", "fps", "detail"].map(picked).join(" · ");
+}
+
+// Put the options of a render back after the page was reloaded.
+function restore(o) {
+  $("start-date").value = o.start;
+  $("end-date").value = o.end;
+  $("count").value = (toTime(o.end) - toTime(o.start)) / DAY + 1;
+  for (const name of ["view", "quality", "shape", "fps", "detail", "theme", "color", "trail"]) form.elements[name].value = o[name];
+  for (const name of ["repeats", "names", "clock", "credit"]) form.elements[name].checked = o[name];
+  form.elements["length-mode"].value = o.length === null ? "auto" : "set";
+  if (o.length !== null) {
+    $("minutes").value = Math.floor(o.length / 60);
+    $("seconds").value = Math.round(o.length % 60);
+  }
+  draw();
+}
+
 function changed() {
-  if (!busy && !$("result").hidden) backToPreview();
-  $("length-row").hidden = options().length === null;
+  if (busy) return;
+  if (mode === "ready") backToPreview();
   facts = null;
+  describe();
   estimateTurn++;
   $("render").disabled = true;
   $("e-time").textContent = "Working it out";
@@ -209,8 +249,8 @@ function changed() {
 }
 
 function refresh() {
-  if (busy || !file) return;
-  estimate();
+  if (!file) return;
+  if (mode === "edit") estimate();
   preview();
 }
 
@@ -218,22 +258,27 @@ async function estimate() {
   const turn = ++estimateTurn;
   try {
     const result = await ask("/api/estimate", JSON.stringify(options()));
-    if (turn !== estimateTurn || !result) return;
-    facts = result;
+    if (turn !== estimateTurn || !result || mode !== "edit") return;
     $("error").textContent = "";
-    $("e-time").textContent = about(result.work_seconds);
-    $("e-video").textContent = `${duration(result.video_seconds)}, about ${Math.max(1, Math.round(result.megabytes))} MB`;
-    $("e-days").textContent = `${result.days} of ${file.data_days}, ${result.km.toLocaleString("en")} km`;
-    $("auto-length").textContent = duration(result.comfortable_seconds);
-    speedNote(result);
-    $("power").hidden = !result.battery;
-    $("render").disabled = busy;
+    showFacts(result);
+    $("render").disabled = false;
   } catch (e) {
     if (turn !== estimateTurn) return;
     $("error").textContent = e.message;
     for (const id of ["e-time", "e-video", "e-days"]) $(id).textContent = "–";
-    $("speed-note").textContent = "";
+    $("auto-length").textContent = $("speed-note").textContent = "";
   }
+}
+
+function showFacts(result) {
+  facts = result;
+  $("e-time").textContent = about(result.work_seconds);
+  $("e-video").textContent = `${duration(result.video_seconds)}, about ${Math.max(1, Math.round(result.megabytes))} MB`;
+  $("e-days").textContent = `${result.days} of ${file.data_days}, ${result.km.toLocaleString("en")} km`;
+  $("auto-length").textContent = `Suggested: ${duration(result.comfortable_seconds)}`;
+  speedNote(result);
+  $("power").hidden = !result.battery;
+  describe();
 }
 
 function speedNote(result) {
@@ -245,7 +290,7 @@ function speedNote(result) {
     note.textContent = "Place names will be easy to read.";
   } else {
     note.classList.add("warn");
-    note.textContent = `The map will move ${times < 10 ? times.toFixed(1) : Math.round(times)} times faster than is comfortable` +
+    note.textContent = `The map will move ${times < 10 ? times.toFixed(1).replace(".0", "") : Math.round(times)} times faster than is comfortable` +
       (times > 4 ? ", mostly a blur." : ", so names will be hard to read.") + " Use a longer video, fewer days or a wider view.";
   }
 }
@@ -274,12 +319,15 @@ async function preview() {
   $("frame").classList.remove("waiting");
 }
 
-form.addEventListener("input", changed);
+form.addEventListener("input", (e) => {
+  // The day fields act once they are complete, and the player is not an option.
+  if (!e.target.closest("#days, #stage")) changed();
+});
 
 /* ---- rendering ---- */
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
+form.addEventListener("submit", (e) => e.preventDefault());
+$("render").addEventListener("click", async () => {
   if (busy || !facts) return;
   $("render").disabled = true;
   try {
@@ -290,85 +338,135 @@ form.addEventListener("submit", async (e) => {
   }
 });
 
-function lock(on) {
-  busy = on;
-  for (const el of [...form.querySelectorAll("fieldset"), ...$("days").querySelectorAll("input, button"),
-    $("change-file")]) el.disabled = on;
-  $("render").disabled = on || !facts;
-  $("render").textContent = on ? "Making your video" : "Render my video";
+function setMode(next) {
+  mode = form.dataset.mode = next;
+  busy = next === "rendering";
+  for (const el of [...form.querySelectorAll("fieldset"), $("change-file")]) el.disabled = busy;
+  const ready = next === "ready";
+  $("progress").hidden = !busy;
+  $("result").hidden = $("player").hidden = $("video").hidden = !ready;
+  $("preview").hidden = ready;
+  if (!ready) $("video").pause();
+  document.title = ready ? "Video ready" : "Timeline Video";
 }
 
 function follow(job) {
   if (!job) return;
   const over = ["done", "error", "cancelled"].includes(job.stage);
-  $("progress").hidden = over;
-  $("result").hidden = true;
   if (!over) {
     if (!busy) {
-      lock(true);
-      $("video").hidden = true;
-      $("preview").hidden = false;
+      clearTimeout(timer);
+      estimateTurn++;
+      describe();
+      setMode("rendering");
+      $("error").textContent = "";
+      scrollTo({ top: 0 });
+      $("cancel").focus({ preventScroll: true });
     }
     const drawing = job.stage === "render" && job.total;
     const percent = drawing ? Math.round(job.done / job.total * 100) : 0;
     $("stage-text").textContent = drawing ? `Drawing your video, ${percent}%`
       : job.stage === "map" ? "Downloading the map" : "Preparing the route";
+    $("step-plan").classList.toggle("done", job.stage !== "plan");
+    $("step-map").classList.toggle("done", Boolean(drawing));
     if (drawing) $("bar").value = percent; else $("bar").removeAttribute("value");
     $("time-left").textContent = job.left == null ? "" : percent >= 90 ? "Nearly done" : `${about(job.left)} left`;
+    $("e-time").textContent = $("time-left").textContent || "Working it out";
     $("stage-note").textContent = `${duration(job.elapsed)} so far`;
-    document.title = drawing ? `${percent}% Timeline video` : "Timeline video";
+    document.title = drawing ? `${percent}% Timeline Video` : "Timeline Video";
     setTimeout(async () => {
       try { follow((await ask("/api/status")).job); } catch (e) {
-        lock(false);
-        $("progress").hidden = true;
+        setMode("edit");
         $("error").textContent = e.message;
       }
     }, 1000);
     return;
   }
-  lock(false);
-  document.title = job.stage === "done" ? "Video ready" : "Timeline video";
   if (job.stage === "done") {
     const link = `/video/${job.id}`;
     $("video").src = link;
-    $("video").hidden = false;
-    $("preview").hidden = true;
     $("preview-note").textContent = "";
+    $("play").classList.remove("on");
+    setMode("ready");
     $("download").href = `${link}?download`;
-    $("result-title").textContent = "Your video is ready.";
-    $("result-note").textContent = `${job.megabytes} MB, made in ${duration(job.took)}. Saved as output\\${job.file}`;
-    $("result").hidden = false;
-    $("stage").scrollIntoView({ block: "nearest" });
-  } else if (job.stage === "error") {
-    $("error").textContent = job.note;
+    $("result-note").textContent = `${job.megabytes} MB · made in ${duration(job.took)} · output\\${job.file}`;
+    if (facts) $("e-video").textContent = `${duration(facts.video_seconds)}, ${job.megabytes} MB`;
+    describe();
+    $("result-title").focus({ preventScroll: true });
+  } else {
+    setMode("edit");
+    estimate().then(() => { if (job.stage === "error") $("error").textContent = job.note; });
   }
-  estimate();
 }
 
 function backToPreview() {
-  $("video").pause();
-  $("video").hidden = true;
-  $("preview").hidden = false;
-  $("result").hidden = true;
-  document.title = "Timeline video";
+  setMode("edit");
 }
 
 $("cancel").addEventListener("click", async () => {
   $("stage-text").textContent = "Cancelling";
   try { await ask("/api/cancel", ""); } catch (e) { $("error").textContent = e.message; }
 });
-$("again").addEventListener("click", () => { backToPreview(); preview(); });
+$("again").addEventListener("click", () => { changed(); $("start-date").focus({ preventScroll: true }); });
+
+/* ---- player ---- */
+
+const video = $("video");
+const stamp = (s) => [s / 60, s % 60].map((n) => String(Math.floor(n || 0)).padStart(2, "0")).join(":");
+function showTime() {
+  $("clock").textContent = `${stamp(video.currentTime)} / ${stamp(video.duration)}`;
+  $("seek").max = video.duration || 1;
+  $("seek").value = video.currentTime;
+  $("seek").setAttribute("aria-valuetext", stamp(video.currentTime));
+}
+const playPause = () => (video.paused ? video.play().catch(() => {}) : video.pause());
+for (const type of ["loadedmetadata", "timeupdate", "seeked"]) video.addEventListener(type, showTime);
+for (const type of ["play", "pause", "ended"]) video.addEventListener(type, () => {
+  $("play").classList.toggle("on", !video.paused);
+  $("play").setAttribute("aria-label", video.paused ? "Play" : "Pause");
+});
+$("play").addEventListener("click", playPause);
+video.addEventListener("click", () => { if (!document.fullscreenElement) playPause(); });
+$("seek").addEventListener("input", (e) => { video.currentTime = Number(e.target.value); });
+$("full").addEventListener("click", () => video.requestFullscreen().catch(() => {}));
+document.addEventListener("fullscreenchange", () => { video.controls = document.fullscreenElement === video; });
+
+/* ---- tabs on small screens, and the app's own theme ---- */
+
+$("tabs").addEventListener("click", (e) => {
+  const tab = e.target.dataset.tab;
+  if (!tab) return;
+  form.dataset.tab = tab;
+  for (const b of $("tabs").children) b.setAttribute("aria-pressed", b.dataset.tab === tab);
+});
+
+function setTheme(name) {
+  document.documentElement.dataset.theme = name;
+  $("theme").setAttribute("aria-label", `Use ${name === "dark" ? "light" : "dark"} theme`);
+  draw();
+}
+$("theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  setTheme(next);
+  try { localStorage.setItem("theme", next); } catch { /* storage is off */ }
+});
+try { if (localStorage.getItem("theme") === "light") setTheme("light"); } catch { /* storage is off */ }
+document.fonts.ready.then(draw);
 
 /* ---- start ---- */
 
 $("choose").addEventListener("click", () => $("file").click());
 $("change-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", (e) => upload(e.target.files[0]));
-addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
-addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over");
+  if (!$("choose").disabled) $("drop-note").textContent = "Release to read your Timeline JSON file."; });
+addEventListener("dragleave", (e) => { if (e.relatedTarget) return;
+  $("drop").classList.remove("over");
+  if (!$("choose").disabled) $("drop-note").textContent = DROP; });
 addEventListener("drop", (e) => {
   e.preventDefault();
   $("drop").classList.remove("over");
+  $("drop-note").textContent = DROP;
   if (!busy) upload(e.dataTransfer.files[0]);
 });
 new ResizeObserver(draw).observe($("bars"));
@@ -376,5 +474,9 @@ new ResizeObserver(draw).observe($("bars"));
 ask("/api/state").then(({ file: known, job }) => {
   if (!known) return show("start");
   open(known);
-  if (job && job.stage !== "cancelled") follow(job);
-}).catch((e) => { show("start"); $("upload-note").textContent = e.message; });
+  if (!job || job.stage === "cancelled") return;
+  restore(job.options);
+  if (job.facts) showFacts(job.facts);
+  follow(job);
+  preview();
+}).catch((e) => { show("start"); $("upload-error").textContent = e.message; });

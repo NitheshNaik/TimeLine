@@ -22,6 +22,9 @@ the days and options, check the preview and the estimated render time, then pres
 **Render my video**. It runs on your computer only: the file is kept in memory, not
 saved, and other websites cannot reach it. Keep the window that started it open.
 
+The app's fonts, Instrument Sans and Spline Sans Mono, are included under the SIL Open Font
+License (see `timeline_video/web/fonts/`).
+
 ## Use the command line
 
     .venv\Scripts\python -m timeline_video --summary
