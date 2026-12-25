@@ -71,7 +71,7 @@ python -m venv .venv
 .venv\Scripts\python -m timeline_video.webui
 ```
 
-On macOS or Linux, use `.venv/bin/python` instead. These systems have not been tested.
+On macOS or Linux, use `.venv/bin/python` instead.
 
 Your browser opens the app. Choose your file, set the options and press **Render my
 video**. Videos are saved in `output/`. Keep the window that started the app open.
