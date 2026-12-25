@@ -153,8 +153,11 @@ class Renderer:
         m = np.asarray(mask)
         shade = cv2.GaussianBlur(m, (0, 0), 2).astype(np.float32)[..., None] / 255
         m = m.astype(np.float32)[..., None] / 255
-        roi = img[y:y + h, x:x + w].astype(np.float32) * (1 - 0.85 * shade)
-        img[y:y + h, x:x + w] = (roi + (235 - roi) * m).astype(np.uint8)
+        light_map = max(self.store.blank) > 127
+        ink, halo = (40, 255) if light_map else (235, 0)
+        roi = img[y:y + h, x:x + w].astype(np.float32)
+        roi += (halo - roi) * 0.85 * shade
+        img[y:y + h, x:x + w] = (roi + (ink - roi) * m).astype(np.uint8)
 
     def load_map(self, tiles=None):
         """Download what the given tiles (default: the whole video) need."""
