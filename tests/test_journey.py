@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
+import pytest
 
 from timeline_video.journey import JourneyRenderer, split_clips
 from timeline_video.parse import Point
@@ -81,3 +82,16 @@ def test_joins_have_no_black_and_the_camera_never_jumps(tmp_path, monkeypatch):
     blends = [k for k, (_, b, _) in enumerate(r.out) if b >= 0]
     for k in blends[::5]:
         assert r.frame(k).mean() > 0.9 * np.mean(store.blank)
+
+
+@pytest.mark.parametrize("length", [None, 6])
+def test_dot_stays_centred_even_in_a_fast_video(tmp_path, length):
+    from timeline_video.render import Settings
+    from timeline_video.vector import VectorStore
+    trip = drive(0, *[(51.5 + 0.2 * (i % 2), 0.4 * i) for i in range(12)])  # sharp turns, 400 km
+    s = Settings(width=1920, height=1080, fps=30, zoom=10.0, duration=None, length=length)
+    r = JourneyRenderer(trip, VectorStore(tmp_path, offline=True), s, timezone.utc, True,
+                        lambda *_: None, draft=True)
+    off = np.linalg.norm((r.samples[r.last_sample] - r.centers) * r.scales[:, None], axis=1)
+    assert off[r.light > 0].max() <= 160  # of 1080
+    assert off[-1] < 5                    # and it settles in the middle at the end

@@ -16,6 +16,7 @@ CELL_M = 400                              # "same road" tolerance
 DISSOLVE_S = 0.9                          # between stretches that are far apart
 GLIDE_PX = 1500                           # closer than this, the camera glides across instead
 CAMERA_S, ZOOM_S = 0.9, 1.3               # smoothing of camera position and zoom
+DRIFT_PX = 120                            # about how far the dot may be from the centre
 LABEL_SCALE = 1.25
 WORKERS = 6
 
@@ -214,14 +215,14 @@ class JourneyRenderer(Renderer):
         hold = max(1, round(s.trail * s.fps * self.haste))  # at the end, wait while the trail shrinks into the dot
         samples.append(np.repeat(samples[-1][-1:], hold * SUBSTEPS, 0))
         chains[-1].append(dict(
-            center=np.repeat(last["center"][-1:], hold, 0), zoom=np.full(hold, last["zoom"][-1]),
+            center=samples[-1][:hold], zoom=np.full(hold, last["zoom"][-1]),
             clock=np.full(hold, last["clock"][-1]), last=base + np.arange(hold) * SUBSTEPS,
             first=np.full(hold, last["first"][-1]), light=np.ones(hold)))
 
         joined = [{k: np.concatenate([part[k] for part in chain]) for k in chain[0]} for chain in chains]
         for c in joined:  # smooth across glides too, so the camera never stops dead
-            c["center"] = _smooth(c["center"], CAMERA_S * s.fps)
             c["zoom"] = _smooth(np.stack([c["zoom"]] * 2, -1), ZOOM_S * s.fps)[:, 0]
+            c["center"] = self._follow(c["center"], c["zoom"], CAMERA_S * s.fps / max(rate, 1))
         column = lambda k: np.concatenate([c[k] for c in joined])
         if self.fixed is not None:
             for c in joined:
@@ -265,17 +266,33 @@ class JourneyRenderer(Renderer):
                                "Use a shorter date range, a lower --zoom, or raise --max-tiles.")
         self.zoom = float(self.zooms.max())
 
+    def _follow(self, dot, zoom, sigma):
+        """Camera path: smoother than the dot's, but always close enough to keep it centred.
+
+        Smoothing looks ahead and behind, so at high speed it would leave the dot
+        far off centre; the drift is therefore eased towards a fixed limit.
+        """
+        limit = DRIFT_PX * self.unit / (TILE * 2 ** zoom)
+        path = _smooth(dot, sigma)
+        for _ in range(2):  # limiting puts kinks in the path, so soften it again
+            drift = path - dot
+            far = np.maximum(np.linalg.norm(drift, axis=1), 1e-15)
+            path = _smooth(dot + drift * (limit * np.tanh(far / limit) / far)[:, None], sigma / 4)
+        return path
+
     def _glide(self, a, b, jump):
         """Views that carry the camera from the end of one stretch to the start of the next."""
         n = round(self.s.fps * float(np.clip(jump / (PX_PER_SEC * self.unit), 0.8, 3.0)) * self.haste)
         n = max(n, 2)
         u = np.linspace(0, 1, n + 2)[1:-1]
-        ease, late = u * u * (3 - 2 * u), u >= 0.5
+        # The camera leaves only once the dot has faded, and arrives before it returns.
+        move = np.clip((u - 0.2) / 0.6, 0, 1)
+        ease, late = move * move * (3 - 2 * move), u >= 0.5
         mix = lambda k: a[k][-1] + (b[k][0] - a[k][-1]) * (ease[:, None] if a[k].ndim > 1 else ease)
         pick = lambda k: np.where(late, b[k][0], a[k][-1])
         # The dot fades out where it was and back in where it continues.
         return dict(center=mix("center"), zoom=mix("zoom"), clock=pick("clock"), last=pick("last"),
-                    first=pick("first"), light=np.clip(np.abs(2 * u - 1) * 1.6 - 0.6, 0, 1))
+                    first=pick("first"), light=np.clip((np.abs(2 * u - 1) - 0.6) / 0.4, 0, 1))
 
     def _layers(self, i):
         """[(tile zoom, opacity)]: cross-fades between detail levels while zooming."""
