@@ -51,18 +51,23 @@ async function ask(path, body, headers = {}) {
 /* ---- choosing a file ---- */
 
 async function upload(chosen) {
-  if (!chosen) return;
-  show("start");
-  $("choose").disabled = true;
-  $("upload-error").textContent = "";
-  $("drop-note").textContent = `Reading ${chosen.name}`;
+  if (!chosen || busy || $("choose").disabled) return;
+  // With a file already open, stay in the studio unless the new one is good.
+  const note = file ? $("preview-note") : $("drop-note"), before = file ? "" : DROP;
+  const problem = file ? $("error") : $("upload-error");
+  $("choose").disabled = $("change-file").disabled = true;
+  problem.textContent = "";
+  note.textContent = `Reading ${chosen.name}`;
   try {
-    open(await ask("/api/upload", chosen, { "X-Name": encodeURIComponent(chosen.name) }));
+    const summary = await ask("/api/upload", chosen, { "X-Name": encodeURIComponent(chosen.name) });
+    note.textContent = before;
+    open(summary);
   } catch (e) {
-    $("upload-error").textContent = e.message;
+    note.textContent = before;
+    problem.textContent = file ? `${chosen.name} was not opened. ${e.message}` : e.message;
   }
-  $("drop-note").textContent = DROP;
   $("choose").disabled = false;
+  $("change-file").disabled = busy;
   $("file").value = "";
 }
 
@@ -458,16 +463,22 @@ document.fonts.ready.then(draw);
 $("choose").addEventListener("click", () => $("file").click());
 $("change-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", (e) => upload(e.target.files[0]));
-addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over");
-  if (!$("choose").disabled) $("drop-note").textContent = "Release to read your Timeline JSON file."; });
-addEventListener("dragleave", (e) => { if (e.relatedTarget) return;
-  $("drop").classList.remove("over");
-  if (!$("choose").disabled) $("drop-note").textContent = DROP; });
+// Only files from outside the page count; dragging something on the page itself does not.
+let ownDrag = false;
+addEventListener("dragstart", () => { ownDrag = true; });
+addEventListener("dragend", () => { ownDrag = false; });
+const bringsFile = (e) => !ownDrag && e.dataTransfer.types.includes("Files");
+function dragging(on) {
+  $("drop").classList.toggle("over", on);
+  if (!$("choose").disabled) $("drop-note").textContent = on ? "Release to read your Timeline JSON file." : DROP;
+}
+addEventListener("dragover", (e) => { e.preventDefault(); if (bringsFile(e)) dragging(true); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) dragging(false); });
 addEventListener("drop", (e) => {
   e.preventDefault();
-  $("drop").classList.remove("over");
-  $("drop-note").textContent = DROP;
-  if (!busy) upload(e.dataTransfer.files[0]);
+  dragging(false);
+  if (bringsFile(e)) upload(e.dataTransfer.files[0]);
+  ownDrag = false;
 });
 new ResizeObserver(draw).observe($("bars"));
 
