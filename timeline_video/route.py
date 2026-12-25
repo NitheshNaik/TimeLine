@@ -23,6 +23,27 @@ def distance_m(a, b):
     return np.linalg.norm(b - a, axis=-1) * ground_scale((a[..., 1] + b[..., 1]) / 2)
 
 
+def drop_phantoms(points, cell_m=100, far_m=2500):
+    """Remove cell-tower positions: spots seen repeatedly, but only as sudden jumps.
+
+    A real place is approached or stayed at; a phantom is always one lone point
+    far from both its neighbours, which are close to each other.
+    """
+    if len(points) < 3:
+        return list(points)
+    xy = mercator([p.lat for p in points], [p.lon for p in points])
+    before, after = distance_m(xy[:-2], xy[1:-1]), distance_m(xy[1:-1], xy[2:])
+    direct = distance_m(xy[:-2], xy[2:])
+    jump = np.zeros(len(points), bool)
+    jump[1:-1] = (np.minimum(before, after) > far_m) & (direct < 0.6 * (before + after))
+    cells = np.floor(xy * ground_scale(xy[:, 1].mean()) / cell_m).astype(np.int64)
+    _, cell = np.unique(cells, axis=0, return_inverse=True)
+    cell = cell.ravel()
+    visits, jumps = np.bincount(cell), np.bincount(cell, weights=jump)
+    phantom = (visits >= 2) & (jumps >= 0.8 * visits)
+    return [p for p, bad in zip(points, phantom[cell]) if not bad]
+
+
 def clean(points, max_kmh=250.0, min_move_m=40.0):
     """Drop GPS spikes, then collapse the jitter recorded while standing still.
 
@@ -31,6 +52,7 @@ def clean(points, max_kmh=250.0, min_move_m=40.0):
     fails that last test and is kept. A slower limit applies when the next point
     is back where it started: that is the phone flipping between two cell towers.
     """
+    points = drop_phantoms(points)
     if len(points) < 2:
         return list(points)
     xy = mercator([p.lat for p in points], [p.lon for p in points])

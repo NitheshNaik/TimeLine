@@ -28,6 +28,18 @@ def test_clean_drops_cell_tower_flipping():
     assert [(p.lat, p.lon) for p in got] == [home, (51.51, 0)]
 
 
+def test_clean_drops_a_phantom_place_but_keeps_real_repeat_visits():
+    tower = (51.6, 0.0)
+    ride = [(51.5 + 0.004 * i, 0.03) for i in range(6)]
+    fake = clean(pts((0, *ride[0]), (20, *ride[1]), (26, *tower), (70, *ride[2]), (90, *tower),
+                     (110, *ride[3]), (130, *ride[4])))
+    assert tower not in [(p.lat, p.lon) for p in fake] and len(fake) == 5
+    stay = (51.6, 0.0)
+    real = clean(pts((0, *ride[0]), (30, *stay), (60, 51.601, 0), (90, *ride[1]), (120, *stay),
+                     (150, 51.601, 0), (180, *ride[2])))
+    assert stay in [(p.lat, p.lon) for p in real]
+
+
 def test_clean_keeps_a_real_flight():
     assert len(clean(pts((0, 51.5, 0), (60, 48.8, 2.3), (120, 45, 4)))) == 3
 

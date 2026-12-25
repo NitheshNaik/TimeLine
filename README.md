@@ -31,6 +31,12 @@ railways and metro lines on your own computer. Each road is shown the first time
 you travel it; journeys over roads from earlier days are cut (`--repeats` keeps
 them). `--zoom 15` goes closer, and `--duration` sets the total length.
 
+To fit every day of a long period into a short video, use a wider view:
+
+    .venv\Scripts\python -m timeline_video --camera street --repeats --zoom 9 --duration 287
+
+Below zoom 11 the trail is not matched to streets, which are too small to see.
+
 Videos are saved in `output/`. `--preview 10` writes the frame at 10 seconds as a
 PNG, which is a quick way to try settings.
 

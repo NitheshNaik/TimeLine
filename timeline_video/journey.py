@@ -9,6 +9,7 @@ from .roads import RAIL_MODES, cut_spurs, extract, match_job
 from .route import build_route, distance_m, ground_scale, mercator
 from .tiles import TILE, Backdrop, _stamp, visible_tiles
 
+STREETS_FROM = 11                         # below this zoom, streets are too small to match
 STREET_ZOOM, OPEN_ROAD_DROP = 14.0, 1.3   # zoom out this much on fast roads and trains
 PX_PER_SEC = 360                          # how fast the map streams past, at 1080p
 CELL_M = 400                              # "same road" tolerance
@@ -76,7 +77,7 @@ class Clip:
         step = 50.0
         self.s = np.linspace(0, dist[-1], max(3, int(dist[-1] / step)))
         hop = np.clip(np.searchsorted(times, np.interp(self.s, dist, self.clock)) - 1, 0, len(fast) - 1)
-        zoom = street_zoom - OPEN_ROAD_DROP * fast[hop]
+        zoom = street_zoom - OPEN_ROAD_DROP * fast[hop] * (street_zoom >= STREETS_FROM)
         self.zoom = _smooth(np.stack([zoom, zoom], -1), 2500 / step)[:, 0]
         self.dist = dist
         per_px = ground_scale(self.xy[0, 1]) / (TILE * 2 ** self.zoom)
@@ -105,8 +106,10 @@ class JourneyRenderer(Renderer):
             raise RuntimeError("Nothing to show: no stretch longer than 1.5 km.")
         self.log(f"Filming {len(stretches)} stretches of road.")
 
-        none = [{} for _ in stretches]
-        self._schedule([Clip(p, g, self.street, self.unit) for p, g in zip(stretches, none)])
+        self._schedule([Clip(p, {}, self.street, self.unit) for p in stretches])
+        if self.street < STREETS_FROM:
+            self.log(f"Joined with {self.joins[0]} camera glides and {self.joins[1]} dissolves.")
+            return
         self.store.prefetch(self.tiles, self.log)
         keys = sorted({self.store.source(*k) for k in self.tiles})
         jobs = [(k, self.store._path(*k)) for k in keys if self.store._path(*k).exists()]
@@ -231,7 +234,8 @@ class JourneyRenderer(Renderer):
         keys = {(z, x >> (k - z), y >> (k - z)) for k, x, y in tiles}
         world = TILE * 2 ** z
         self.names = [((x + m.shape[1] / 2) / world, (y + m.shape[0] / 2) / world, m, h, c)
-                      for x, y, m, h, c in self.store.labels(keys, self.unit * LABEL_SCALE, detail=14)]
+                      for x, y, m, h, c in self.store.labels(keys, self.unit * LABEL_SCALE,
+                                                    detail=14 if self.street >= STREETS_FROM else None)]
         self.name_xy = np.array([n[:2] for n in self.names]).reshape(-1, 2)
 
     def frame(self, k):
