@@ -22,6 +22,12 @@ def test_clean_drops_spike_and_jitter():
     assert [p.lat for p in got] == [51.5, 51.51, 51.52]
 
 
+def test_clean_drops_cell_tower_flipping():
+    home, tower = (51.5, 0), (51.5, 0.1)
+    got = clean(pts((0, *home), (4, *tower), (8, *home), (12, *tower), (16, *home), (30, 51.51, 0)))
+    assert [(p.lat, p.lon) for p in got] == [home, (51.51, 0)]
+
+
 def test_clean_keeps_a_real_flight():
     assert len(clean(pts((0, 51.5, 0), (60, 48.8, 2.3), (120, 45, 4)))) == 3
 

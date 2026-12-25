@@ -70,4 +70,4 @@ def test_encode(tmp_path):
     info = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-i", str(out), "-f", "null", "-"],
                           capture_output=True, text=True).stderr
     assert "h264" in info and "320x240" in info and "30 fps" in info
-    assert list(tmp_path.glob("*.part.mp4")) == []
+    assert [f.name for f in tmp_path.iterdir()] == ["v.mp4"]  # no leftovers

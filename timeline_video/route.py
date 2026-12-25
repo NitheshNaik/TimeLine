@@ -28,7 +28,8 @@ def clean(points, max_kmh=250.0, min_move_m=40.0):
 
     A spike is a point that is implausibly fast to reach *and* to leave, and
     whose removal makes the route much shorter. A genuinely fast leg (a flight)
-    fails that last test and is kept.
+    fails that last test and is kept. A slower limit applies when the next point
+    is back where it started: that is the phone flipping between two cell towers.
     """
     if len(points) < 2:
         return list(points)
@@ -42,7 +43,8 @@ def clean(points, max_kmh=250.0, min_move_m=40.0):
         while len(kept) >= 3:
             a, b, c = kept[-3:]
             ab, bc, ac = distance_m(xy[a], xy[b]), distance_m(xy[b], xy[c]), distance_m(xy[a], xy[c])
-            fast = ab > vmax * max(t[b] - t[a], 1) and bc > vmax * max(t[c] - t[b], 1)
+            limit = 60 / 3.6 if ac < 0.1 * (ab + bc) else vmax
+            fast = ab > limit * max(t[b] - t[a], 1) and bc > limit * max(t[c] - t[b], 1)
             if not (fast and ab + bc > 2 * ac):
                 break
             del kept[-2]

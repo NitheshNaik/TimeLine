@@ -35,6 +35,14 @@ class TileStore:
         self._bytes = 0
         self._failures, self._lock, self._local = 0, threading.Lock(), threading.local()
 
+    def __getstate__(self):  # lets worker processes have their own copy
+        return {k: v for k, v in self.__dict__.items() if k not in ("_lock", "_local")} | {
+            "memory": {}, "_decoded": {}}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._lock, self._local = threading.Lock(), threading.local()
+
     def _session(self):
         if not hasattr(self._local, "session"):
             self._local.session = requests.Session()
@@ -109,8 +117,8 @@ class TileStore:
         """Tile image; falls back to an enlarged parent tile, then flat colour."""
         key = (z, x, y)
         if key not in self.memory:
-            if len(self.memory) > 400:
-                self.memory.clear()
+            if len(self.memory) >= 150:
+                self.memory.pop(next(iter(self.memory)))
             self.memory[key] = self._load(*key)
         return self.memory[key]
 
@@ -151,10 +159,13 @@ class Backdrop:
 
     def __init__(self, store, z, scale, width, height):
         self.store, self.z, self.w, self.h = store, z, width, height
-        self.scale = scale                          # output pixels per mercator unit
-        self.ratio = scale / (TILE * 2 ** z)        # output pixels per tile pixel
+        self.set_scale(scale)
         self.box = self.mosaic = None
         self.labels = []
+
+    def set_scale(self, scale):
+        self.scale = scale                          # output pixels per mercator unit
+        self.ratio = scale / (TILE * 2 ** self.z)   # output pixels per tile pixel
 
     def view_tiles(self, center):
         return visible_tiles(center, self.w / 2 / self.scale, self.h / 2 / self.scale, self.z)

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import cv2
 
+from .journey import JourneyRenderer
 from .parse import TimelineError, load, select
 from .render import Renderer, Settings
 from .route import build_route, clean, distance_m, mercator
@@ -84,8 +85,11 @@ def build_parser():
     g.add_argument("--size", type=_size, default=(1920, 1080),
                    help="720p, 1080p, 1440p, 4k, vertical, square or WxH")
     g.add_argument("--fps", type=int, choices=[24, 25, 30, 50, 60], default=30)
-    g.add_argument("--camera", choices=["follow", "fit"], default="follow",
-                   help="follow the dot, or show the whole route")
+    g.add_argument("--camera", choices=["street", "follow", "fit"], default="follow",
+                   help="street: close-up, matched to streets on this PC; follow: zoom chosen "
+                        "to suit the route; fit: the whole route")
+    g.add_argument("--repeats", action="store_true",
+                   help="with --camera street, also show roads already travelled on earlier days")
     g.add_argument("--zoom", type=_positive, help="map zoom 1-18 (default: automatic)")
     g.add_argument("--color", type=_color, default=(45, 35, 255), help="hex, default ff232d")
     g.add_argument("--no-clock", action="store_true", help="hide the date and time")
@@ -156,11 +160,17 @@ def run(args):
     if len(chosen) < 2:
         raise TimelineError("No movement in that date range. Try --summary to see busy days.")
 
+    street = args.camera == "street"
+    if street and (args.tile_url or args.snap or args.speed or args.pace != "distance"):
+        raise TimelineError("--camera street does not work with --tile-url, --snap, --speed or --pace.")
     legs = snap_legs(chosen, args.cache, args.osrm_url) if args.snap else None
     route = build_route(chosen, legs, args.pace)
     km = route.length_m / 1000
     duration = args.duration or (km / args.speed if args.speed else min(15 + 2 * math.sqrt(km), 180))
-    print(f"Route: {km:.1f} km from {len(chosen)} points, {duration:.0f} s of movement.")
+    if street:
+        duration = args.duration
+    print(f"Route: {km:.1f} km from {len(chosen)} points"
+          + (f", {duration:.0f} s of movement." if duration else "."))
 
     credit = (args.credit or "") if args.tile_url else CREDIT
     settings = Settings(*args.size, fps=args.fps, duration=duration, trail=args.trail,
@@ -171,15 +181,21 @@ def run(args):
         name = "custom-" + hashlib.sha256(args.tile_url.encode()).hexdigest()[:12]
         store = TileStore(args.tile_url, args.cache, name, args.offline)
     else:
-        store = VectorStore(args.cache, args.style, not args.no_labels, args.offline)
-    renderer = Renderer(route, store, settings, tz or chosen[0].time.tzinfo)
+        store = VectorStore(args.cache, args.style, not args.no_labels, args.offline,
+                            source_zoom=13 if street else 14)
+    zone = tz or chosen[0].time.tzinfo
+    if street:
+        renderer = JourneyRenderer(chosen, store, settings, zone, args.repeats)
+        print(f"Video length: {renderer.frames / args.fps / 60:.1f} minutes.")
+    else:
+        renderer = Renderer(route, store, settings, zone)
 
     first, last = chosen[0].time.date(), chosen[-1].time.date()
     stem = f"timeline_{first}" + (f"_to_{last}" if last != first else "")
     if args.preview:
         i = min(int(args.preview * args.fps), renderer.frames - 1)
         out = args.output or Path("output") / f"{stem}_preview.png"
-        renderer.load_map([t for t in renderer.tiles if _in_view(renderer, i, t)])
+        renderer.load_map(renderer.frame_tiles(i))
         out.parent.mkdir(parents=True, exist_ok=True)
         ok, png = cv2.imencode(".png", renderer.frame(i))
         out.write_bytes(png.tobytes())
@@ -194,11 +210,6 @@ def run(args):
     if credit and not args.show_credit:
         print(f"If you share this, credit the map in the description: {credit}")
     print(f"Saved {out} ({out.stat().st_size / 1e6:.1f} MB)")
-
-
-def _in_view(renderer, i, tile):
-    x0, y0, x1, y1 = renderer.backdrop.view_tiles(renderer.centers[i])
-    return x0 <= tile[1] <= x1 and y0 <= tile[2] <= y1
 
 
 def main():

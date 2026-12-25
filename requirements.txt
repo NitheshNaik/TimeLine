@@ -6,3 +6,4 @@ imageio-ffmpeg
 tzdata
 pytest
 mapbox-vector-tile
+scipy

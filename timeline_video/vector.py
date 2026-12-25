@@ -33,7 +33,15 @@ STYLES = {
 # Least important first, so major roads are drawn on top. Width is in pixels at zoom 12.
 ROADS = [("path", 0.4), ("service", 0.5), ("minor", 0.9), ("tertiary", 1.5),
          ("secondary", 1.9), ("primary", 2.4), ("trunk", 3.0), ("motorway", 3.2)]
-PLACES = {"city": (0, 24), "town": (1, 19), "village": (2, 15), "suburb": (2, 15)}
+PLACES = {"city": (0, 24), "town": (1, 19), "village": (2, 15), "suburb": (2, 16),
+          "quarter": (3, 14), "neighbourhood": (4, 13), "hamlet": (4, 13)}
+MIN_ZOOM = {"village": 11, "suburb": 12, "quarter": 13, "neighbourhood": 14, "hamlet": 13}
+
+
+def place_name(p):
+    """A name our Latin-only font can draw, or ''."""
+    name = p.get("name:en") or p.get("name:latin") or p.get("name") or ""
+    return name if name and ord(max(name)) <= 0x24F else ""
 
 
 def _parse(content):
@@ -55,13 +63,17 @@ def _parts(geometry, kind):
 
 
 class VectorStore(TileStore):
-    def __init__(self, cache_dir, style="dark", show_labels=True, offline=False):
+    def __init__(self, cache_dir, style="dark", show_labels=True, offline=False,
+                 source_zoom=MAX_SOURCE_ZOOM):
         super().__init__(None, cache_dir, "openfreemap", offline)
         self.style, self.show_labels = STYLES[style], show_labels
         self.blank = self.style["land"]
+        self.source_zoom = source_zoom
+        self.places = {}   # source tile -> its place names, if already extracted
+        self._decoded = {}
 
     def source(self, z, x, y):
-        up = max(z - MAX_SOURCE_ZOOM, 0)
+        up = max(z - self.source_zoom, 0)
         return z - up, x >> up, y >> up
 
     def prefetch(self, keys, log=print):
@@ -90,7 +102,11 @@ class VectorStore(TileStore):
             if self._path(*key).exists() or (up and self.url and self.fetch(key)):
                 if up:
                     self.missing.add((z, x, y))
-                return key, _parse(self._path(*key).read_bytes())
+                if key not in self._decoded:
+                    if len(self._decoded) >= 16:
+                        self._decoded.pop(next(iter(self._decoded)))
+                    self._decoded[key] = _parse(self._path(*key).read_bytes())
+                return key, self._decoded[key]
         self.missing.add((z, x, y))
         return None
 
@@ -135,31 +151,35 @@ class VectorStore(TileStore):
             lines([f for f in roads if f[0].get("class") == name], s["roads"][name], width * grow)
         return img
 
-    def labels(self, keys, scale):
+    def _places(self, key):
+        """[(name, class, rank, mercator x, mercator y)] in a source tile."""
+        if key in self.places:
+            return self.places[key]
+        got = self._data(*key)
+        if got is None or "place" not in got[1]:
+            return []
+        (z, x, y), layer = got[0], got[1]["place"]
+        n, extent = 2 ** z, layer["extent"]
+        return [(place_name(f["properties"]), f["properties"]["class"], f["properties"].get("rank", 99),
+                 (x + px / extent) / n, (y + py / extent) / n)
+                for f in layer["features"]
+                if f["properties"].get("class") in PLACES and place_name(f["properties"])
+                for px, py in _parts(f["geometry"], "Point")]
+
+    def labels(self, keys, scale, detail=None):
         """Place names for the whole video, laid out once so they never flicker."""
         if not self.show_labels:
             return []
         z = next(iter(keys))[0]
-        found = {}
+        world, found = TILE * 2 ** z, {}
         for key in {self.source(*k) for k in keys}:
-            got = self._data(*key)
-            if got is None or "place" not in got[1]:
-                continue
-            (sz, sx, sy), layer = got[0], got[1]["place"]
-            for f in layer["features"]:
-                p = f["properties"]
-                name = p.get("name:en") or p.get("name:latin") or p.get("name") or ""
-                if p.get("class") not in PLACES or not name or ord(max(name)) > 0x24F:
+            for name, cls, rank, mx, my in self._places(key):
+                if (detail or z) < MIN_ZOOM.get(cls, 0):
                     continue
-                if p["class"] == "suburb" and z < 12 or p["class"] == "village" and z < 11:
-                    continue
-                for px, py in _parts(f["geometry"], "Point"):
-                    world = TILE * 2 ** (z - sz)
-                    pos = ((sx + px / layer["extent"]) * world, (sy + py / layer["extent"]) * world)
-                    order, size = PLACES[p["class"]]
-                    # Neighbouring tiles repeat nearby places; keep one of each.
-                    found[name, round(pos[0] / 64), round(pos[1] / 64)] = (
-                        order, p.get("rank", 99), name, pos, size)
+                order, size = PLACES[cls]
+                pos = (mx * world, my * world)
+                # Neighbouring tiles repeat nearby places; keep one of each.
+                found[name, round(pos[0] / 64), round(pos[1] / 64)] = (order, rank, name, pos, size)
 
         placed, boxes = [], np.empty((0, 4))
         for _, _, name, (cx, cy), size in sorted(found.values()):

@@ -21,6 +21,16 @@ exported `.json` in this folder; git ignores it.
 
 Without a date filter, the whole file is rendered, as in the last example.
 
+### Street-level view
+
+    .venv\Scripts\python -m timeline_video --camera street
+
+The camera follows the dot close enough to see streets and area names, and pulls
+back a little on fast roads and trains. The trail is matched to real streets,
+railways and metro lines on your own computer. Each road is shown the first time
+you travel it; journeys over roads from earlier days are cut (`--repeats` keeps
+them). `--zoom 15` goes closer, and `--duration` sets the total length.
+
 Videos are saved in `output/`. `--preview 10` writes the frame at 10 seconds as a
 PNG, which is a quick way to try settings.
 
@@ -29,7 +39,7 @@ PNG, which is a quick way to try settings.
 | `--duration` / `--speed` | automatic | seconds of movement, or route km per video second |
 | `--trail` | 3 | seconds until the trail has faded |
 | `--pace` | distance | `distance`: constant speed; `time`: real speeds, stops shortened |
-| `--camera` | follow | `fit` shows the whole route |
+| `--camera` | follow | `street`: close-up; `fit`: the whole route |
 | `--zoom` | automatic | map zoom, 1-18 |
 | `--size` | 1080p | 720p, 1080p, 1440p, 4k, vertical, square or WxH |
 | `--fps` | 30 | 24, 25, 30, 50 or 60 |
@@ -49,8 +59,9 @@ Run with `--help` for the rest.
 
 ## Limits
 
-Google often records a point only every few minutes. Without `--snap`, the gaps are
-joined by smooth curves, which may cut across roads.
+Google often records a point only every few minutes. `--camera street` and `--snap`
+fill the gaps with the most likely roads, which may not be the ones you took. Other
+views join the points with smooth curves, which may cut across roads.
 
 The map credit is not drawn on the video; it is stored in the file's metadata. If you
 publish a video, the map data's licence requires credit, so put it in the description
@@ -61,5 +72,6 @@ or use `--show-credit`:
 ## Layout
 
 `parse.py` reads exports, `route.py` cleans and paces them, `snap.py` follows roads,
+`roads.py` matches streets locally, `journey.py` is the street-level camera,
 `tiles.py` and `vector.py` draw the map, `render.py` draws and encodes the video.
 Test with `python -m pytest`.
