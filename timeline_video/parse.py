@@ -140,15 +140,25 @@ def _semantic_history(objects, out):
 
 
 def load(path):
-    """Return (points in time order, summary dict)."""
+    """Return (points in time order, summary dict) for an export file."""
     try:
         with open(path, encoding="utf-8-sig") as f:
-            data = json.load(f)
+            return read(json.load(f))
     except FileNotFoundError:
         raise TimelineError(f"File not found: {path}") from None
     except json.JSONDecodeError as e:
         raise TimelineError(f"{path} is not valid JSON (line {e.lineno}); re-export it.") from None
 
+
+def read(data):
+    """The same, for already decoded JSON."""
+    try:
+        return _read(data)
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise TimelineError("This export has parts in an unexpected form and can't be read.") from None
+
+
+def _read(data):
     fmt = detect_format(data)
     out = _Collector()
     if fmt == "android":

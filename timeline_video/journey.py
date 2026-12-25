@@ -9,7 +9,7 @@ from .roads import RAIL_MODES, cut_spurs, extract, match_job
 from .route import build_route, distance_m, ground_scale, mercator
 from .tiles import TILE, Backdrop, _stamp, visible_tiles
 
-STREETS_FROM = 11                         # below this zoom, streets are too small to match
+STREETS_FROM = 12.5                       # below this zoom, streets are too small to match
 STREET_ZOOM, OPEN_ROAD_DROP = 14.0, 1.3   # zoom out this much on fast roads and trains
 PX_PER_SEC = 360                          # how fast the map streams past, at 1080p
 CELL_M = 400                              # "same road" tolerance
@@ -65,7 +65,8 @@ def split_clips(points, keep_repeats=False, bridge_m=8000, min_m=1500):
 class Clip:
     """One continuous stretch with its own timing: position, zoom and clock per sample."""
 
-    def __init__(self, points, legs, street_zoom, unit):
+    def __init__(self, points, legs, street_zoom, unit, drop=None):
+        self.days = {p.time.date() for p in points}
         route = build_route(points, legs)
         self.xy, self.clock = cut_spurs(route.xy, route.clock)
         dist = np.concatenate([[0], np.cumsum(distance_m(self.xy[:-1], self.xy[1:]))])
@@ -77,7 +78,9 @@ class Clip:
         step = 50.0
         self.s = np.linspace(0, dist[-1], max(3, int(dist[-1] / step)))
         hop = np.clip(np.searchsorted(times, np.interp(self.s, dist, self.clock)) - 1, 0, len(fast) - 1)
-        zoom = street_zoom - OPEN_ROAD_DROP * fast[hop] * (street_zoom >= STREETS_FROM)
+        if drop is None:
+            drop = OPEN_ROAD_DROP if street_zoom >= STREETS_FROM else 0
+        zoom = street_zoom - drop * fast[hop]
         self.zoom = _smooth(np.stack([zoom, zoom], -1), 2500 / step)[:, 0]
         self.dist = dist
         per_px = ground_scale(self.xy[0, 1]) / (TILE * 2 ** self.zoom)
@@ -93,38 +96,71 @@ class Clip:
 
 
 class JourneyRenderer(Renderer):
-    def __init__(self, points, store, settings, tz, keep_repeats=False, log=print):
-        self.points, self.keep_repeats, self.duration = points, keep_repeats, settings.duration
+    """settings.camera "fit" keeps the whole route in view instead of following the dot.
+
+    draft=True plans without matching streets or listing every tile: enough for
+    working out lengths and costs. clips reuses the clips of an earlier draft.
+    """
+
+    fixed = None  # map centre for camera "fit"
+    haste = 1.0   # below 1, glides and the ending are shortened to fit a set length
+
+    def __getstate__(self):  # render workers do not need the planning data
+        return super().__getstate__() | {"points": None, "clips": None}
+
+    def __init__(self, points, store, settings, tz, keep_repeats=False, log=print,
+                 draft=False, clips=None):
+        self.points, self.keep_repeats = points, keep_repeats
+        self.duration = settings.length or settings.duration
+        self.draft, self.clips, self.still = draft, clips, None
         super().__init__(None, store, settings, tz, log)
 
     def _plan(self):
         s = self.s
         # The user's zoom is the street zoom; bigger pictures get proportionally more map pixels.
         self.street = (s.zoom or STREET_ZOOM) + np.log2(self.unit)
+        self.fixed, drop = None, None
+        if s.camera == "fit":
+            xy = mercator([p.lat for p in self.points], [p.lon for p in self.points])
+            lo, hi = xy.min(0), xy.max(0)
+            span = np.maximum(hi - lo, 1e-9)
+            self.street = min(float(np.log2(min(s.width / span[0], s.height / span[1]) * 0.82 / TILE)),
+                              15.0)
+            self.fixed, drop = (lo + hi) / 2, 0
+        if self.clips:
+            return self._schedule(self.clips)
         stretches = split_clips(self.points, self.keep_repeats)
         if not stretches:
             raise RuntimeError("Nothing to show: no stretch longer than 1.5 km.")
         self.log(f"Filming {len(stretches)} stretches of road.")
 
-        self._schedule([Clip(p, {}, self.street, self.unit) for p in stretches])
+        self.clips = [Clip(p, {}, self.street, self.unit, drop) for p in stretches]
+        self._schedule(self.clips)
+        if self.draft:
+            return
         if self.street < STREETS_FROM:
             self.log(f"Joined with {self.joins[0]} camera glides and {self.joins[1]} dissolves.")
             return
         self.store.prefetch(self.tiles, self.log)
         keys = sorted({self.store.source(*k) for k in self.tiles})
         jobs = [(k, self.store._path(*k)) for k in keys if self.store._path(*k).exists()]
-        with ProcessPoolExecutor(WORKERS) as pool:
-            roads = {}
-            for key, lines, places in pool.map(extract, jobs, chunksize=8):
-                roads[key] = lines
-                self.store.places[key] = places
-            z = keys[0][0]
-            work = [(p, self._lines_near(p, roads, z)) for p in stretches]
-            legs = list(pool.map(match_job, work))
+        if len(jobs) < 30:  # starting worker processes would take longer than the work
+            legs = self._match(stretches, jobs, keys, lambda f, items, **_: map(f, items))
+        else:
+            with ProcessPoolExecutor(WORKERS) as pool:
+                legs = self._match(stretches, jobs, keys, pool.map)
         hops, matched = sum(len(p) - 1 for p in stretches), sum(map(len, legs))
         self.log(f"Matched {matched} of {hops} hops to streets and railways, on this computer.")
-        self._schedule([Clip(p, g, self.street, self.unit) for p, g in zip(stretches, legs)])
+        self._schedule([Clip(p, g, self.street, self.unit, drop) for p, g in zip(stretches, legs)])
         self.log(f"Joined with {self.joins[0]} camera glides and {self.joins[1]} dissolves.")
+
+    def _match(self, stretches, jobs, keys, run):
+        roads = {}
+        for key, lines, places in run(extract, jobs, chunksize=8):
+            roads[key] = lines
+            self.store.places[key] = places
+        work = [(p, self._lines_near(p, roads, keys[0][0])) for p in stretches]
+        return list(run(match_job, work))
 
     @staticmethod
     def _lines_near(points, roads, z):
@@ -137,13 +173,29 @@ class JourneyRenderer(Renderer):
         return [ln for k in sorted(near) for ln in roads.get(k, [])]
 
     def _schedule(self, clips):
+        self._join(clips)
+        for _ in range(8):  # glides and the ending add time: correct until the length is right
+            length = self.s.length
+            error = self.frames / self.s.fps - length if length else 0
+            if abs(error) < 0.05:
+                break
+            extra = length + error - self.duration
+            if extra > 0.4 * length:
+                self.haste *= 0.4 * length / extra
+                extra = 0.4 * length
+            self.duration = max(length - extra, 0.5)
+            self._join(clips)
+        self._list_tiles()
+
+    def _join(self, clips):
         """Work out every view, then join them: glides within a chain, dissolves between chains."""
         s = self.s
         rate = sum(c.t[-1] for c in clips) / self.duration if self.duration else 1.0
+        shortest = min(1.5, 0.4 * self.duration / len(clips)) if self.duration else 1.5
         samples, base = [], 0
         chains, last = [], None      # each chain is a list of per-view column groups
         for n, c in enumerate(clips):
-            frames = max(round(1.5 * s.fps), round(c.t[-1] / rate * s.fps))
+            frames = max(round(shortest * s.fps), 2, round(c.t[-1] / rate * s.fps))
             p, z, t = c.sample(frames * SUBSTEPS)
             samples.append(p)
             views = np.arange(frames) * SUBSTEPS
@@ -159,7 +211,7 @@ class JourneyRenderer(Renderer):
                 chains.append([])
             chains[-1].append(part)
             last, base = part, base + len(p)
-        hold = round(s.trail * s.fps)  # at the end, wait while the trail shrinks into the dot
+        hold = max(1, round(s.trail * s.fps * self.haste))  # at the end, wait while the trail shrinks into the dot
         samples.append(np.repeat(samples[-1][-1:], hold * SUBSTEPS, 0))
         chains[-1].append(dict(
             center=np.repeat(last["center"][-1:], hold, 0), zoom=np.full(hold, last["zoom"][-1]),
@@ -171,12 +223,16 @@ class JourneyRenderer(Renderer):
             c["center"] = _smooth(c["center"], CAMERA_S * s.fps)
             c["zoom"] = _smooth(np.stack([c["zoom"]] * 2, -1), ZOOM_S * s.fps)[:, 0]
         column = lambda k: np.concatenate([c[k] for c in joined])
+        if self.fixed is not None:
+            for c in joined:
+                c["center"][:] = self.fixed
         self.samples = np.concatenate(samples)
         self.centers, self.zooms = column("center"), column("zoom")
         self.first_sample, self.last_sample, self.light = column("first"), column("last"), column("light")
 
         # Output frame -> (view, view dissolving in or -1, amount).
-        out, start, overlap = [], 0, round(DISSOLVE_S * s.fps)
+        overlap = min(round(DISSOLVE_S * s.fps), min(len(c["zoom"]) for c in joined) // 2)
+        out, start = [], 0
         ease = np.linspace(0, 1, overlap + 2)[1:-1]
         ease = ease * ease * (3 - 2 * ease)
         for n, c in enumerate(joined):
@@ -193,8 +249,10 @@ class JourneyRenderer(Renderer):
         self.joins = len(clips) - len(joined), len(joined) - 1
         self.scales = TILE * 2 ** self.zooms
 
+    def _list_tiles(self):
+        s = self.s
         self.maps, tiles = {}, set()
-        for i in range(len(self.zooms)):
+        for i in range(0, len(self.zooms), max(1, s.fps // 2) if self.draft else 1):
             for z, _ in self._layers(i):
                 bd = self.maps.setdefault(z, Backdrop(self.store, z, 1.0, s.width, s.height))
                 bd.set_scale(self.scales[i])
@@ -209,7 +267,8 @@ class JourneyRenderer(Renderer):
 
     def _glide(self, a, b, jump):
         """Views that carry the camera from the end of one stretch to the start of the next."""
-        n = round(self.s.fps * float(np.clip(jump / (PX_PER_SEC * self.unit), 0.8, 3.0)))
+        n = round(self.s.fps * float(np.clip(jump / (PX_PER_SEC * self.unit), 0.8, 3.0)) * self.haste)
+        n = max(n, 2)
         u = np.linspace(0, 1, n + 2)[1:-1]
         ease, late = u * u * (3 - 2 * u), u >= 0.5
         mix = lambda k: a[k][-1] + (b[k][0] - a[k][-1]) * (ease[:, None] if a[k].ndim > 1 else ease)
@@ -221,6 +280,8 @@ class JourneyRenderer(Renderer):
     def _layers(self, i):
         """[(tile zoom, opacity)]: cross-fades between detail levels while zooming."""
         z = self.zooms[i]
+        if self.street < STREETS_FROM or self.fixed is not None:  # constant zoom
+            return [(max(0, round(z)), 1.0)]
         low = int(np.floor(z))
         mix = float(np.clip((z - low - 0.35) / 0.3, 0, 1))
         return [(low + (mix == 1), 1.0)] if mix in (0, 1) else [(low, 1.0), (low + 1, mix)]
@@ -263,6 +324,13 @@ class JourneyRenderer(Renderer):
         return out
 
     def _background(self, i):
+        if self.fixed is None:
+            return self._draw_map(i)
+        if self.still is None:
+            self.still = self._draw_map(i)
+        return self.still.copy()
+
+    def _draw_map(self, i):
         img = None
         for z, opacity in self._layers(i):
             bd = self.maps[z]

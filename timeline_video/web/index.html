@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeline video</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Timeline video</h1>
+  <p id="file-line" hidden><span id="file-name"></span> <button type="button" class="link" id="change-file">Use another file</button></p>
+</header>
+
+<input type="file" id="file" accept=".json,application/json" hidden>
+
+<main id="start" hidden>
+  <section id="drop">
+    <h2>Turn your Google Maps history into a video</h2>
+    <p>Drop your Timeline JSON file here. It stays on this computer.</p>
+    <button type="button" class="primary" id="choose">Choose file</button>
+    <p id="upload-note" role="status"></p>
+  </section>
+  <details>
+    <summary>How to get the file from your phone</summary>
+    <p><strong>Android:</strong> open the phone's Settings, then Location, Location services, Timeline, and tap Export Timeline data.</p>
+    <p><strong>iPhone:</strong> open Google Maps, tap your picture, then Settings, Personal content, and tap Export Timeline data.</p>
+    <p>Copy the saved file to this computer.</p>
+  </details>
+</main>
+
+<main id="studio" hidden>
+  <div id="left">
+    <section id="stage" aria-label="Preview">
+      <div id="frame">
+        <img id="preview" alt="Preview of the video with your current options">
+        <video id="video" controls hidden></video>
+        <p id="preview-note" role="status">Drawing a preview</p>
+      </div>
+      <div id="progress" hidden>
+        <div class="row"><strong id="stage-text"></strong><span id="time-left"></span></div>
+        <progress id="bar" max="100"></progress>
+        <div class="row"><span id="stage-note"></span><button type="button" id="cancel">Cancel</button></div>
+      </div>
+      <div id="result" hidden>
+        <p><strong id="result-title"></strong> <span id="result-note"></span></p>
+        <div class="actions"><a class="primary" id="download">Download video</a>
+        <button type="button" id="again">Make another</button></div>
+      </div>
+    </section>
+
+    <section id="days">
+      <div class="row">
+        <h2><span id="day-count"></span></h2>
+        <p id="day-range"></p>
+      </div>
+      <div id="chart">
+        <canvas id="bars" role="img" aria-label="Distance travelled on each day"></canvas>
+        <p id="hover" aria-hidden="true"></p>
+      </div>
+      <p class="hint">Each bar is one day's distance. Drag across the bars to choose days.</p>
+      <div id="dates">
+        <label>First day <input type="date" id="start-date"></label>
+        <label>Last day <input type="date" id="end-date"></label>
+        <label>Number of days <input type="number" id="count" min="1" step="1"></label>
+        <div class="quick" role="group" aria-label="Quick choices">
+          <button type="button" data-quick="all">All</button>
+          <button type="button" data-quick="30">Last 30 days</button>
+          <button type="button" data-quick="7">Last 7 days</button>
+          <button type="button" data-quick="longest">Longest day</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <form id="options">
+    <fieldset>
+      <legend>View</legend>
+      <div class="choices two" id="view">
+        <label><input type="radio" name="view" value="street"><span>Streets<small>Close-up, follows you</small></span></label>
+        <label><input type="radio" name="view" value="town"><span>Towns<small>Main roads, follows you</small></span></label>
+        <label><input type="radio" name="view" value="region" checked><span>Region<small>Cities, follows you</small></span></label>
+        <label><input type="radio" name="view" value="overview"><span>Whole route<small>Map stays still</small></span></label>
+      </div>
+      <label class="switch"><input type="checkbox" name="repeats" checked> Include repeated journeys</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Video length</legend>
+      <div class="choices two">
+        <label><input type="radio" name="length-mode" value="auto"><span>Comfortable<small id="auto-length">Easy to follow</small></span></label>
+        <label><input type="radio" name="length-mode" value="set" checked><span>Set length<small>You decide</small></span></label>
+      </div>
+      <div id="length-row">
+        <label>Minutes <input type="number" id="minutes" min="0" max="120" step="1" value="5"></label>
+        <label>Seconds <input type="number" id="seconds" min="0" max="59" step="1" value="0"></label>
+      </div>
+      <p id="speed-note" class="hint"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Look</legend>
+      <div class="choices two">
+        <label><input type="radio" name="theme" value="dark" checked><span class="swatch dark">Dark</span></label>
+        <label><input type="radio" name="theme" value="light"><span class="swatch light">Light</span></label>
+      </div>
+      <div class="pair">
+        <label>Trail colour <input type="color" name="color" value="#ff232d"></label>
+        <label>Trail fades after <span class="unit"><input type="number" name="trail" min="0.5" max="15" step="0.5" value="3"> sec</span></label>
+      </div>
+      <label class="switch"><input type="checkbox" name="names" checked> Place names</label>
+      <label class="switch"><input type="checkbox" name="clock" checked> Date in the corner</label>
+      <label class="switch"><input type="checkbox" name="credit"> Map credit on the video</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Quality</legend>
+      <div class="pair">
+        <label>Resolution <select name="quality"><option>720p</option><option selected>1080p</option><option>1440p</option><option value="4k">4K</option></select></label>
+        <label>Shape <select name="shape"><option value="wide">Wide 16:9</option><option value="tall">Tall 9:16</option><option value="square">Square</option></select></label>
+        <label>Smoothness <select name="fps"><option value="60">60 fps</option><option value="30">30 fps</option></select></label>
+        <label>File size <select name="detail"><option value="high">Best picture</option><option value="standard">Smaller file</option></select></label>
+      </div>
+    </fieldset>
+
+    <div id="finish">
+      <dl aria-live="polite">
+        <div><dt>Time to render</dt><dd id="e-time">Working it out</dd></div>
+        <div><dt>Video</dt><dd id="e-video"></dd></div>
+        <div><dt>Days shown</dt><dd id="e-days"></dd></div>
+      </dl>
+      <p id="power" class="hint" hidden>Your laptop is on battery. Plug it in to render faster.</p>
+      <p id="error" role="alert"></p>
+      <button type="submit" class="primary" id="render" disabled>Render my video</button>
+    </div>
+  </form>
+</main>
+<footer>Map data: OpenFreeMap © OpenMapTiles Data from OpenStreetMap. Map images are downloaded from OpenFreeMap, which can see which areas you view. Your file and route are not sent.</footer>
+</body>
+</html>

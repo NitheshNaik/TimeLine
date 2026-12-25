@@ -27,6 +27,7 @@ class Settings:
     width: int = 1920
     height: int = 1080
     fps: int = 30
+    length: float | None = None  # exact seconds of video; street camera only, replaces duration
     duration: float | None = 30.0
     trail: float = 3.0          # seconds of video until the trail has fully faded
     camera: str = "follow"      # or "fit"
@@ -245,7 +246,8 @@ class Renderer:
     def _encode(self, out):
         """Render parts in parallel and join them. A failure never leaves a broken file."""
         out.parent.mkdir(parents=True, exist_ok=True)
-        size = max(self.s.fps * 10, 1)
+        # Short parts give steady progress; long ones waste less time starting up.
+        size = int(np.clip(self.frames // 40, self.s.fps * 2, self.s.fps * 10))
         starts = list(range(0, self.frames, size))
         with tempfile.TemporaryDirectory(dir=out.parent, prefix=".render-") as tmp:
             names = [f"{n:05d}.mp4" for n in range(len(starts))]

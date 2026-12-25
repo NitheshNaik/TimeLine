@@ -11,7 +11,18 @@ route and leaves a light trail that fades behind it.
 ffmpeg is included through `imageio-ffmpeg`. No API key is needed. Put your
 exported `.json` in this folder; git ignores it.
 
-## Use
+## Use the app
+
+Double-click `start-app.bat`, or run:
+
+    .venv\Scripts\python -m timeline_video.webui
+
+Your browser opens the app. Choose your JSON file to see how many days it holds, pick
+the days and options, check the preview and the estimated render time, then press
+**Render my video**. It runs on your computer only: the file is kept in memory, not
+saved, and other websites cannot reach it. Keep the window that started it open.
+
+## Use the command line
 
     .venv\Scripts\python -m timeline_video --summary
     .venv\Scripts\python -m timeline_video --date 2024-01-31
@@ -79,5 +90,5 @@ or use `--show-credit`:
 
 `parse.py` reads exports, `route.py` cleans and paces them, `snap.py` follows roads,
 `roads.py` matches streets locally, `journey.py` is the street-level camera,
-`tiles.py` and `vector.py` draw the map, `render.py` draws and encodes the video.
+`webui.py`, `jobs.py` and `web/` are the app, `tiles.py` and `vector.py` draw the map, `render.py` draws and encodes the video.
 Test with `python -m pytest`.
