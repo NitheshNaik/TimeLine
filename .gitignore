@@ -11,6 +11,7 @@ output/
 cache/
 *.mp4
 *.png
+!docs/images/*.png
 *.jpg
 
 # Python
