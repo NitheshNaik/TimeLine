@@ -1,0 +1,7 @@
+numpy
+opencv-python-headless
+pillow
+requests
+imageio-ffmpeg
+tzdata
+pytest
