@@ -1,0 +1,26 @@
+# Personal location data: never commit
+*.json
+*.json.*
+*.geojson
+*.gpx
+*.kml
+*.zip
+
+# Rendered output and caches (these reveal locations too)
+output/
+cache/
+*.mp4
+*.png
+*.jpg
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editor / local settings
+.vscode/
+.idea/
+.claude/
+.env
