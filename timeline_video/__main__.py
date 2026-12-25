@@ -1,5 +1,6 @@
 """Command line: python -m timeline_video --date 2024-01-31"""
 import argparse
+import hashlib
 import math
 import re
 import sys
@@ -14,7 +15,8 @@ from .parse import TimelineError, load, select
 from .render import Renderer, Settings
 from .route import build_route, clean, distance_m, mercator
 from .snap import PUBLIC_OSRM, snap_legs
-from .tiles import CARTO_CREDIT, STYLES, TileStore
+from .tiles import TileStore
+from .vector import CREDIT, STYLES, VectorStore
 
 
 def _when(text):
@@ -92,10 +94,11 @@ def build_parser():
 
     g = p.add_argument_group("map")
     g.add_argument("--style", choices=list(STYLES), default="dark")
-    g.add_argument("--tile-url", help="custom {z}/{x}/{y} tile URL")
+    g.add_argument("--no-labels", action="store_true", help="hide place names")
+    g.add_argument("--tile-url", help="use raster tiles from this {z}/{x}/{y} URL instead")
     g.add_argument("--credit", help="attribution text for --tile-url")
     g.add_argument("--offline", action="store_true", help="use cached tiles only")
-    g.add_argument("--max-tiles", type=int, default=1500)
+    g.add_argument("--max-tiles", type=int, choices=range(20, 3001), metavar="20-3000", default=1500)
     g.add_argument("--cache", type=Path, default=Path("cache"))
     return p
 
@@ -158,17 +161,16 @@ def run(args):
     duration = args.duration or (km / args.speed if args.speed else min(15 + 2 * math.sqrt(km), 180))
     print(f"Route: {km:.1f} km from {len(chosen)} points, {duration:.0f} s of movement.")
 
-    credit = (args.credit or "") if args.tile_url else CARTO_CREDIT
+    credit = (args.credit or "") if args.tile_url else CREDIT
     settings = Settings(*args.size, fps=args.fps, duration=duration, trail=args.trail,
                         camera=args.camera, zoom=min(args.zoom, 18) if args.zoom else None,
                         color=args.color, clock=not args.no_clock, credit=credit, crf=args.crf,
                         max_tiles=args.max_tiles)
     if args.tile_url:
-        import hashlib
         name = "custom-" + hashlib.sha256(args.tile_url.encode()).hexdigest()[:12]
+        store = TileStore(args.tile_url, args.cache, name, args.offline)
     else:
-        name = args.style
-    store = TileStore(args.tile_url or STYLES[args.style], args.cache, name, args.offline)
+        store = VectorStore(args.cache, args.style, not args.no_labels, args.offline)
     renderer = Renderer(route, store, settings, tz or chosen[0].time.tzinfo)
 
     first, last = chosen[0].time.date(), chosen[-1].time.date()
@@ -176,7 +178,7 @@ def run(args):
     if args.preview:
         i = min(int(args.preview * args.fps), renderer.frames - 1)
         out = args.output or Path("output") / f"{stem}_preview.png"
-        store.prefetch([t for t in renderer.tiles if _in_view(renderer, i, t)])
+        renderer.load_map([t for t in renderer.tiles if _in_view(renderer, i, t)])
         out.parent.mkdir(parents=True, exist_ok=True)
         ok, png = cv2.imencode(".png", renderer.frame(i))
         out.write_bytes(png.tobytes())
@@ -184,7 +186,7 @@ def run(args):
         out = args.output or Path("output") / f"{stem}.mp4"
         if out.suffix.lower() != ".mp4":
             raise TimelineError("--output must end in .mp4")
-        store.prefetch(renderer.tiles)
+        renderer.load_map()
         print(f"Rendering {renderer.frames} frames at {args.size[0]}x{args.size[1]}, "
               f"zoom {renderer.zoom:.1f}.")
         renderer.encode(out)

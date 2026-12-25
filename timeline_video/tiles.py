@@ -11,14 +11,8 @@ import requests
 TILE = 512
 MAX_ZOOM = 18
 BLANK = (18, 16, 14)  # BGR, close to the dark basemap's land colour
-_CARTO = "https://a.basemaps.cartocdn.com/{style}/{{z}}/{{x}}/{{y}}@2x.png"
-STYLES = {
-    "dark": _CARTO.format(style="dark_all"),
-    "dark-nolabels": _CARTO.format(style="dark_nolabels"),
-    "light": _CARTO.format(style="light_all"),
-    "voyager": _CARTO.format(style="rastertiles/voyager"),
-}
-CARTO_CREDIT = "© OpenStreetMap contributors © CARTO"
+WORKERS = 4                    # OpenFreeMap's limits for offline downloads: 4 parallel
+MAX_BYTES = 48 * 1024 * 1024   # requests, 50 MB and 3000 tiles each
 
 
 def visible_tiles(center, half_w, half_h, z):
@@ -30,11 +24,15 @@ def visible_tiles(center, half_w, half_h, z):
 
 
 class TileStore:
+    """Raster tiles from any {z}/{x}/{y} URL."""
+
+    blank = BLANK
     GIVE_UP_AFTER = 12  # consecutive failures before assuming we are offline
 
     def __init__(self, url, cache_dir, name, offline=False):
         self.url, self.dir, self.offline = url, cache_dir / "tiles" / name, offline
         self.memory, self.missing = {}, set()
+        self._bytes = 0
         self._failures, self._lock, self._local = 0, threading.Lock(), threading.local()
 
     def _session(self):
@@ -42,6 +40,13 @@ class TileStore:
             self._local.session = requests.Session()
             self._local.session.headers["User-Agent"] = "timeline-video/1.0"
         return self._local.session
+
+    def source(self, z, x, y):
+        """The downloadable tile that a requested tile is drawn from."""
+        return z, x, y
+
+    def labels(self, keys, scale):
+        return []
 
     def _path(self, z, x, y):
         return self.dir / str(z) / str(x) / f"{y}.tile"
@@ -53,17 +58,18 @@ class TileStore:
         if path.exists():
             return True
         for _ in range(3):
-            if self.offline or self._failures >= self.GIVE_UP_AFTER:
+            if self.offline or self._failures >= self.GIVE_UP_AFTER or self._bytes >= MAX_BYTES:
                 return False
             try:
                 r = self._session().get(self.url.format(z=z, x=x % 2 ** z, y=y), timeout=(5, 15))
-                if r.ok and self._decode(r.content) is not None:
+                if r.ok and self._usable(r.content):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
                     tmp.write_bytes(r.content)
                     os.replace(tmp, path)
                     with self._lock:
                         self._failures = 0
+                        self._bytes += len(r.content)
                     return True
                 if r.status_code in (400, 404):
                     return False  # this tile does not exist; no point retrying
@@ -74,17 +80,23 @@ class TileStore:
         return False
 
     def prefetch(self, keys, log=print):
+        keys = sorted({self.source(*k) for k in keys})
         todo = [k for k in keys if not self._path(*k).exists()]
         log(f"Map tiles: {len(keys)} needed, {len(todo)} to download.")
         done = 0
-        with ThreadPoolExecutor(6) as pool:
+        with ThreadPoolExecutor(WORKERS) as pool:
             for ok in pool.map(self.fetch, todo):
                 done += 1
                 if done % 100 == 0:
                     log(f"  {done}/{len(todo)}")
         failed = [k for k in keys if not self._path(*k).exists()]
+        if self._bytes >= MAX_BYTES:
+            log("Reached the map server's 50 MB limit per download; run again to fetch the rest.")
         if failed:
             log(f"WARNING: {len(failed)} tiles unavailable; using lower-detail or blank map there.")
+
+    def _usable(self, content):
+        return self._decode(content) is not None
 
     @staticmethod
     def _decode(content):
@@ -118,7 +130,20 @@ class TileStore:
                                  interpolation=cv2.INTER_CUBIC)
             return img
         self.missing.add((z, x, y))
-        return np.full((TILE, TILE, 3), BLANK, np.uint8)
+        return np.full((TILE, TILE, 3), self.blank, np.uint8)
+
+
+def _stamp(img, x, y, mask, halo, color, halo_color):
+    """Draw a label with a halo, clipped to the image."""
+    h, w = mask.shape
+    x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, img.shape[1]), min(y + h, img.shape[0])
+    if x1 <= x0 or y1 <= y0:
+        return
+    part = np.s_[y0 - y:y1 - y, x0 - x:x1 - x]
+    roi = img[y0:y1, x0:x1].astype(np.float32)
+    for alpha, c in ((halo[part], halo_color), (mask[part], color)):
+        roi += (np.float32(c) - roi) * alpha[..., None]
+    img[y0:y1, x0:x1] = roi.astype(np.uint8)
 
 
 class Backdrop:
@@ -129,6 +154,7 @@ class Backdrop:
         self.scale = scale                          # output pixels per mercator unit
         self.ratio = scale / (TILE * 2 ** z)        # output pixels per tile pixel
         self.box = self.mosaic = None
+        self.labels = []
 
     def view_tiles(self, center):
         return visible_tiles(center, self.w / 2 / self.scale, self.h / 2 / self.scale, self.z)
@@ -141,9 +167,11 @@ class Backdrop:
             self.mosaic = np.vstack([np.hstack([self.store.get(self.z, x, y)
                                                 for x in range(x0, x1 + 1)])
                                      for y in range(y0, y1 + 1)])
+            for x, y, mask, halo, color in self.labels:
+                _stamp(self.mosaic, x - x0 * TILE, y - y0 * TILE, mask, halo, color, self.store.blank)
         world = TILE * 2 ** self.z
         tx = self.w / 2 - (center[0] * world - b[0] * TILE) * self.ratio
         ty = self.h / 2 - (center[1] * world - b[1] * TILE) * self.ratio
         m = np.float64([[self.ratio, 0, tx], [0, self.ratio, ty]])
         return cv2.warpAffine(self.mosaic, m, (self.w, self.h), flags=cv2.INTER_LINEAR,
-                              borderMode=cv2.BORDER_CONSTANT, borderValue=BLANK)
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=self.store.blank)

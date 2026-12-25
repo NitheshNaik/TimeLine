@@ -1,0 +1,58 @@
+# Timeline video
+
+Turns a Google Maps Timeline export into an MP4: a glowing red dot travels your
+route and leaves a light trail that fades behind it.
+
+## Setup
+
+    python -m venv .venv
+    .venv\Scripts\python -m pip install -r requirements.txt
+
+ffmpeg is included through `imageio-ffmpeg`. No API key is needed. Put your
+exported `.json` in this folder; git ignores it.
+
+## Use
+
+    .venv\Scripts\python -m timeline_video --summary
+    .venv\Scripts\python -m timeline_video --date 2024-01-31
+    .venv\Scripts\python -m timeline_video --from 2024-01-31T08:00 --to 2024-02-02
+    .venv\Scripts\python -m timeline_video --date 2024-01-31 --preview 10
+
+Videos are saved in `output/`. `--preview 10` writes the frame at 10 seconds as a
+PNG, which is a quick way to try settings.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--duration` / `--speed` | automatic | seconds of movement, or route km per video second |
+| `--trail` | 3 | seconds until the trail has faded |
+| `--pace` | distance | `distance`: constant speed; `time`: real speeds, stops shortened |
+| `--camera` | follow | `fit` shows the whole route |
+| `--zoom` | automatic | map zoom, 1-18 |
+| `--size` | 1080p | 720p, 1080p, 1440p, 4k, vertical, square or WxH |
+| `--fps` | 30 | 24, 25, 30, 50 or 60 |
+| `--style` | dark | or `light` |
+| `--no-labels`, `--no-clock` | | hide place names, or the date and time |
+| `--snap` | off | follow real roads (see Privacy) |
+
+Run with `--help` for the rest.
+
+## Privacy
+
+- The export, cache and videos are ignored by git, and coordinates are never logged.
+- Map tiles come from OpenFreeMap, so it can see which areas you render. Tiles are
+  cached; `--offline` uses only the cache.
+- `--snap` sends your **exact route points** to a public OSRM server. Use
+  `--osrm-url` with your own server to avoid that.
+
+## Limits
+
+Google often records a point only every few minutes. Without `--snap`, the gaps are
+joined by smooth curves, which may cut across roads.
+
+Keep the map credit visible in videos you share; the map data's licence requires it.
+
+## Layout
+
+`parse.py` reads exports, `route.py` cleans and paces them, `snap.py` follows roads,
+`tiles.py` and `vector.py` draw the map, `render.py` draws and encodes the video.
+Test with `python -m pytest`.

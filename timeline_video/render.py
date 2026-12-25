@@ -3,6 +3,8 @@ import math
 import os
 import subprocess
 import tempfile
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -83,6 +85,7 @@ class Renderer:
             zoom -= 0.5
             self.log(f"Too many map tiles ({len(self.tiles)}); zooming out to {zoom:.1f}.")
         self.zoom = zoom
+        self.label_scale = self.unit / self.backdrop.ratio
         self.static = None
 
     def _background(self, i):
@@ -153,8 +156,16 @@ class Renderer:
         roi = img[y:y + h, x:x + w].astype(np.float32) * (1 - 0.85 * shade)
         img[y:y + h, x:x + w] = (roi + (235 - roi) * m).astype(np.uint8)
 
+    def load_map(self, tiles=None):
+        """Download what the given tiles (default: the whole video) need."""
+        tiles = tiles or self.tiles
+        self.store.prefetch(tiles, self.log)
+        self.backdrop.labels = self.store.labels(tiles, self.label_scale)
+
     def frame(self, i):
-        img = self._background(i)
+        return self._finish(self._background(i), i)
+
+    def _finish(self, img, i):
         self._light(img, i)
         if self.s.clock:
             when = datetime.fromtimestamp(self.clock[i], self.tz)
@@ -162,6 +173,17 @@ class Renderer:
         if self.s.credit:
             self._text(img, self.s.credit, self.small, right=True)
         return img
+
+    def _all_frames(self):
+        """Frames in order. The map is drawn here; lights and text in worker threads."""
+        with ThreadPoolExecutor(4) as pool:
+            queue = deque()
+            for i in range(self.frames):
+                queue.append(pool.submit(self._finish, self._background(i), i))
+                if len(queue) >= 8:
+                    yield queue.popleft().result()
+            while queue:
+                yield queue.popleft().result()
 
     def encode(self, out):
         """Write the MP4. A failed or interrupted render never leaves a broken file."""
@@ -178,8 +200,8 @@ class Renderer:
         with tempfile.TemporaryFile() as err:
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err)
             try:
-                for i in range(self.frames):
-                    proc.stdin.write(self.frame(i).data)
+                for i, img in enumerate(self._all_frames()):
+                    proc.stdin.write(img.data)
                     if (i + 1) % (s.fps * 5) == 0:
                         self.log(f"  frame {i + 1}/{self.frames}")
                 proc.stdin.close()
