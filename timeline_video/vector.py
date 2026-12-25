@@ -17,7 +17,7 @@ LAYERS = {"landcover", "park", "water", "waterway", "boundary", "transportation"
 STYLES = {
     "dark": {
         "land": (22, 18, 16), "green": (26, 25, 18), "water": (48, 34, 22),
-        "boundary": (74, 66, 62), "rail": (52, 46, 44), "text": (176, 168, 162),
+        "boundary": (74, 66, 62), "rail": (52, 46, 44), "text": (214, 208, 202),
         "roads": {"motorway": (104, 92, 84), "trunk": (98, 86, 78), "primary": (84, 74, 67),
                   "secondary": (70, 61, 56), "tertiary": (58, 51, 46), "minor": (45, 39, 36),
                   "service": (36, 31, 28), "path": (34, 29, 26)},

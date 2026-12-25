@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from timeline_video.journey import split_clips
+from timeline_video.journey import JourneyRenderer, split_clips
 from timeline_video.parse import Point
 from timeline_video.roads import cut_spurs, match
 from timeline_video.route import distance_m, mercator
@@ -58,3 +58,26 @@ def test_no_line_is_drawn_across_missing_data():
     a = drive(0, (51.5, 0), (51.5, 0.03), (51.5, 0.06))
     b = drive(9, (53.0, 0), (53.0, 0.03), (53.0, 0.06))
     assert split_clips(a + b) == [a, b]
+
+
+def test_joins_have_no_black_and_the_camera_never_jumps(tmp_path, monkeypatch):
+    from timeline_video import journey
+    from timeline_video.render import Settings
+    from timeline_video.vector import VectorStore
+    near = drive(0, (51.5, 0), (51.5, 0.03)), drive(1, (51.505, 0.032), (51.52, 0.032))
+    far = drive(2, (52.5, 0), (52.5, 0.03))
+    monkeypatch.setattr(journey, "split_clips", lambda *_: [*near, far])
+    store = VectorStore(tmp_path, offline=True)
+    monkeypatch.setattr(store, "prefetch", lambda *_: None)
+    monkeypatch.setattr(JourneyRenderer, "_plan", lambda self: (
+        setattr(self, "street", 13.0),
+        self._schedule([journey.Clip(p, {}, 13.0, self.unit) for p in [*near, far]])))
+    r = JourneyRenderer([], store, Settings(width=320, height=240, fps=30, duration=None, trail=1),
+                        timezone.utc)
+    r.load_map()
+    assert r.joins == (1, 1)
+    step = np.linalg.norm(np.diff(r.centers, axis=0), axis=1) * r.scales[1:]
+    assert (step > 12).sum() == 1  # only where the dissolve hides it
+    blends = [k for k, (_, b, _) in enumerate(r.out) if b >= 0]
+    for k in blends[::5]:
+        assert r.frame(k).mean() > 0.9 * np.mean(store.blank)

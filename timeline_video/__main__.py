@@ -84,7 +84,8 @@ def build_parser():
     g = p.add_argument_group("picture")
     g.add_argument("--size", type=_size, default=(1920, 1080),
                    help="720p, 1080p, 1440p, 4k, vertical, square or WxH")
-    g.add_argument("--fps", type=int, choices=[24, 25, 30, 50, 60], default=30)
+    g.add_argument("--fps", type=int, choices=[24, 25, 30, 50, 60],
+                   help="default: 60 for --camera street, otherwise 30")
     g.add_argument("--camera", choices=["street", "follow", "fit"], default="follow",
                    help="street: close-up, matched to streets on this PC; follow: zoom chosen "
                         "to suit the route; fit: the whole route")
@@ -161,6 +162,7 @@ def run(args):
         raise TimelineError("No movement in that date range. Try --summary to see busy days.")
 
     street = args.camera == "street"
+    args.fps = args.fps or (60 if street else 30)
     if street and (args.tile_url or args.snap or args.speed or args.pace != "distance"):
         raise TimelineError("--camera street does not work with --tile-url, --snap, --speed or --pace.")
     legs = snap_legs(chosen, args.cache, args.osrm_url) if args.snap else None

@@ -42,7 +42,7 @@ PNG, which is a quick way to try settings.
 | `--camera` | follow | `street`: close-up; `fit`: the whole route |
 | `--zoom` | automatic | map zoom, 1-18 |
 | `--size` | 1080p | 720p, 1080p, 1440p, 4k, vertical, square or WxH |
-| `--fps` | 30 | 24, 25, 30, 50 or 60 |
+| `--fps` | 30 (street: 60) | 24, 25, 30, 50 or 60 |
 | `--style` | dark | or `light` |
 | `--no-labels`, `--no-clock` | | hide place names, or the date and time |
 | `--snap` | off | follow real roads (see Privacy) |

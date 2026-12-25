@@ -70,7 +70,8 @@ class Renderer:
         self.samples = route.at(progress)
         self.clock = route.clock_at(progress[::SUBSTEPS])
         self.first_sample = np.zeros(self.frames, int)  # where the current trail may begin
-        self.fade = np.ones(self.frames)                # picture brightness
+        self.last_sample = np.arange(self.frames) * SUBSTEPS
+        self.light = np.ones(self.frames)               # brightness of the dot and trail
         self._setup_camera()
         self.scales = np.full(self.frames, self.backdrop.scale)
 
@@ -112,7 +113,7 @@ class Renderer:
     def _light(self, img, i):
         """Blend the trail, its glow and the dot into img."""
         s, u = self.s, self.unit
-        last = i * SUBSTEPS
+        last = int(self.last_sample[i])
         span = max(1, round(s.trail * s.fps * SUBSTEPS))
         first = max(int(self.first_sample[i]), last - span)
         px = (self.samples[first:last + 1] - self.centers[i]) * self.scales[i]
@@ -127,6 +128,9 @@ class Renderer:
         wide = np.zeros_like(core)
         q = np.round((px - (x0, y0)) * 16).astype(int)
         age = (last - np.arange(first, last)) / span
+        light = float(self.light[i])
+        if light <= 0:
+            return
         level = np.round(255 * np.clip(1 - age, 0, 1) ** 1.4).astype(int)
         w_core, w_wide = max(1, round(6 * u)), max(2, round(15 * u))
         # Oldest first, so where the route crosses itself the newer light wins.
@@ -148,9 +152,9 @@ class Renderer:
         lit = np.nonzero(cv2.max(glow, core))
         view = img[y0:y1, x0:x1]
         roi, color = view[lit].astype(np.float32), np.float32(s.color)
-        roi += (color - roi) * (glow[lit].astype(np.float32) * (0.75 / 255))[:, None]
-        roi += (color - roi) * (core[lit].astype(np.float32) / 255)[:, None]
-        roi += (255 - roi) * (hot[lit].astype(np.float32) * (0.8 / 255))[:, None]
+        roi += (color - roi) * (glow[lit].astype(np.float32) * (light * 0.75 / 255))[:, None]
+        roi += (color - roi) * (core[lit].astype(np.float32) * (light / 255))[:, None]
+        roi += (255 - roi) * (hot[lit].astype(np.float32) * (light * 0.8 / 255))[:, None]
         view[lit] = roi.astype(np.uint8)
 
     def _text(self, img, text, font, right):
@@ -185,8 +189,9 @@ class Renderer:
     def frame(self, i):
         img = self._background(i)
         self._light(img, i)
-        if self.fade[i] < 1:
-            img = cv2.convertScaleAbs(img, alpha=float(self.fade[i]))
+        return self._overlay(img, i)
+
+    def _overlay(self, img, i):
         if self.s.clock:
             when = datetime.fromtimestamp(self.clock[i], self.tz)
             self._text(img, when.strftime(self.clock_format), self.font, right=False)
