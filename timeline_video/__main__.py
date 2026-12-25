@@ -96,6 +96,7 @@ def build_parser():
     g.add_argument("--style", choices=list(STYLES), default="dark")
     g.add_argument("--no-labels", action="store_true", help="hide place names")
     g.add_argument("--tile-url", help="use raster tiles from this {z}/{x}/{y} URL instead")
+    g.add_argument("--show-credit", action="store_true", help="draw the map credit on the video")
     g.add_argument("--credit", help="attribution text for --tile-url")
     g.add_argument("--offline", action="store_true", help="use cached tiles only")
     g.add_argument("--max-tiles", type=int, choices=range(20, 3001), metavar="20-3000", default=1500)
@@ -164,7 +165,7 @@ def run(args):
     credit = (args.credit or "") if args.tile_url else CREDIT
     settings = Settings(*args.size, fps=args.fps, duration=duration, trail=args.trail,
                         camera=args.camera, zoom=min(args.zoom, 18) if args.zoom else None,
-                        color=args.color, clock=not args.no_clock, credit=credit, crf=args.crf,
+                        color=args.color, clock=not args.no_clock, credit=credit, show_credit=args.show_credit, crf=args.crf,
                         max_tiles=args.max_tiles)
     if args.tile_url:
         name = "custom-" + hashlib.sha256(args.tile_url.encode()).hexdigest()[:12]
@@ -190,6 +191,8 @@ def run(args):
         print(f"Rendering {renderer.frames} frames at {args.size[0]}x{args.size[1]}, "
               f"zoom {renderer.zoom:.1f}.")
         renderer.encode(out)
+    if credit and not args.show_credit:
+        print(f"If you share this, credit the map in the description: {credit}")
     print(f"Saved {out} ({out.stat().st_size / 1e6:.1f} MB)")
 
 

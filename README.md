@@ -17,6 +17,9 @@ exported `.json` in this folder; git ignores it.
     .venv\Scripts\python -m timeline_video --date 2024-01-31
     .venv\Scripts\python -m timeline_video --from 2024-01-31T08:00 --to 2024-02-02
     .venv\Scripts\python -m timeline_video --date 2024-01-31 --preview 10
+    .venv\Scripts\python -m timeline_video --camera fit --fps 60 --duration 120
+
+Without a date filter, the whole file is rendered, as in the last example.
 
 Videos are saved in `output/`. `--preview 10` writes the frame at 10 seconds as a
 PNG, which is a quick way to try settings.
@@ -49,7 +52,11 @@ Run with `--help` for the rest.
 Google often records a point only every few minutes. Without `--snap`, the gaps are
 joined by smooth curves, which may cut across roads.
 
-Keep the map credit visible in videos you share; the map data's licence requires it.
+The map credit is not drawn on the video; it is stored in the file's metadata. If you
+publish a video, the map data's licence requires credit, so put it in the description
+or use `--show-credit`:
+
+> OpenFreeMap © OpenMapTiles Data from OpenStreetMap
 
 ## Layout
 

@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 from .route import ease_progress
 from .tiles import MAX_ZOOM, TILE, Backdrop
 
-SUBSTEPS = 2  # trail samples per frame
+SUBSTEPS = 4  # trail samples per frame
 
 
 @dataclass
@@ -30,7 +30,8 @@ class Settings:
     zoom: float | None = None
     color: tuple = (45, 35, 255)  # BGR
     clock: bool = True
-    credit: str = ""
+    credit: str = ""            # stored in the file; drawn only if show_credit
+    show_credit: bool = False
     crf: int = 18
     max_tiles: int = 1500
 
@@ -56,6 +57,9 @@ class Renderer:
         progress[:moving * SUBSTEPS] = ease_progress(moving * SUBSTEPS)
         self.samples = route.at(progress)
         self.clock = route.clock_at(progress[::SUBSTEPS])
+        # Over a long range the time of day would only flicker.
+        long = self.clock[-1] - self.clock[0] > 7 * 86400
+        self.clock_format = "%d %b %Y" if long else "%d %b %Y  %H:%M"
         self._setup_camera()
         self.font = ImageFont.load_default(size=round(30 * self.unit))
         self.small = ImageFont.load_default(size=round(15 * self.unit))
@@ -172,8 +176,8 @@ class Renderer:
         self._light(img, i)
         if self.s.clock:
             when = datetime.fromtimestamp(self.clock[i], self.tz)
-            self._text(img, when.strftime("%d %b %Y  %H:%M"), self.font, right=False)
-        if self.s.credit:
+            self._text(img, when.strftime(self.clock_format), self.font, right=False)
+        if self.s.show_credit and self.s.credit:
             self._text(img, self.s.credit, self.small, right=True)
         return img
 
@@ -197,9 +201,10 @@ class Renderer:
                "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{s.width}x{s.height}",
                "-r", str(s.fps), "-i", "-", "-an",
                "-vf", "scale=out_color_matrix=bt709:out_range=tv",
-               "-c:v", "libx264", "-preset", "medium", "-crf", str(s.crf),
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", str(s.crf),
                "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
-               "-color_trc", "bt709", "-movflags", "+faststart", str(part)]
+               "-color_trc", "bt709", "-movflags", "+faststart",
+               "-metadata", f"comment=Map: {s.credit}", str(part)]
         with tempfile.TemporaryFile() as err:
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=err)
             try:

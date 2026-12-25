@@ -7,7 +7,7 @@ import imageio_ffmpeg
 import numpy as np
 
 from timeline_video.parse import Point
-from timeline_video.render import Renderer, Settings
+from timeline_video.render import SUBSTEPS, Renderer, Settings
 from timeline_video.route import build_route
 from timeline_video.tiles import BLANK, TILE, TileStore
 
@@ -33,14 +33,14 @@ def test_dot_is_visible_and_trail_fades(tmp_path):
     def at(sample):
         x, y = (r.samples[sample] - r.centers[i]) * r.backdrop.scale + (160, 120)
         return red[int(round(y)), int(round(x))]
-    recent, older, gone = at((i - 8) * 2), at((i - 22) * 2), at((i - 40) * 2)
+    recent, older, gone = (at((i - k) * SUBSTEPS) for k in (8, 22, 40))
     assert recent > older > 5 and gone < 5
     assert (redness(r.frame(r.frames - 1)) > 100).sum() < 200  # only the dot remains
 
 
 def test_follow_camera_keeps_dot_in_frame(tmp_path):
     r = renderer(tmp_path)
-    off = (r.samples[::2] - r.centers) * r.backdrop.scale
+    off = (r.samples[::SUBSTEPS] - r.centers) * r.backdrop.scale
     assert np.abs(off).max() < 100
 
 
